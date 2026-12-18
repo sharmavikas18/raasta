@@ -18,9 +18,12 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const userId = await requireUser(request);
-    const { constraintType, enabled, notificationPreferences, preferredLanguage } = await request.json() ?? {};
+    const { constraintType, enabled, notificationPreferences, preferredLanguage, name } = await request.json() ?? {};
     if (constraintType !== undefined && (!constraints.has(constraintType) || typeof enabled !== 'boolean')) {
       return Response.json({ error: 'Provide a supported accessibility preference and boolean state.' }, { status: 400 });
+    }
+    if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 80)) {
+      return Response.json({ error: 'Enter a display name between 1 and 80 characters.' }, { status: 400 });
     }
     if (preferredLanguage !== undefined && (typeof preferredLanguage !== 'string' || !/^[a-zA-Z-]{2,35}$/.test(preferredLanguage))) {
       return Response.json({ error: 'Provide a valid language tag.' }, { status: 400 });
@@ -34,6 +37,7 @@ export async function PATCH(request: Request) {
     const user = await transaction(async () => {
       const current = await journeyStore.getUser(userId);
       const updates: Partial<User> = {};
+      if (typeof name === 'string') updates.name = name.trim();
       if (preferredLanguage !== undefined) updates.preferredLanguage = preferredLanguage;
       if (constraintType !== undefined) {
         updates.accessibilityPreferences = [

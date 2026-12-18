@@ -1,12 +1,13 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { getRaastaSession } from '@/lib/auth';
 import { DomainError } from '@/lib/domain/errors';
 import { journeyStore } from '@/lib/domain/journeyStore';
 
 export const DEMO_USER_ID = 'usr_demo_antigravity_01';
 
 export function demoEnabled(): boolean {
-  return process.env.MOCK_AI !== 'false' && !process.env.RAASTA_GATEWAY_SECRET &&
-    (process.env.NODE_ENV !== 'production' || process.env.RAASTA_DEMO_MODE === 'true');
+  return process.env.MOCK_AI !== 'false' && process.env.NODE_ENV !== 'production' &&
+    process.env.RAASTA_TEST_IDENTITIES === 'true' && !process.env.RAASTA_GATEWAY_SECRET;
 }
 
 export function validSecret(actual: string | null, expected: string | undefined): boolean {
@@ -28,9 +29,15 @@ export async function requireUser(request: Request): Promise<string> {
   }
 
   if (demoEnabled()) {
-    return process.env.RAASTA_TEST_IDENTITIES === 'true'
-      ? request.headers.get('x-user-id') || DEMO_USER_ID
-      : DEMO_USER_ID;
+    return request.headers.get('x-user-id') || DEMO_USER_ID;
+  }
+
+  const session = await getRaastaSession(request.headers);
+  if (session) {
+    const { id, name, email, emailVerified } = session.user;
+    const userId = `account_${id}`;
+    await journeyStore.ensureAccount(userId, emailVerified ? email : null, name);
+    return userId;
   }
 
   const subject = request.headers.get('x-raasta-subject');

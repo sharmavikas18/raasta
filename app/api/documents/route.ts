@@ -23,6 +23,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const userId = await requireUser(request);
+    if (process.env.MOCK_AI !== 'false' && userId.startsWith('account_')) {
+      return Response.json({ error: 'Document analysis is unavailable. You can build a journey from your own steps.' }, { status: 503 });
+    }
     const { documentText, fileName, s3Key, draft } = await request.json() ?? {};
     if (s3Key !== undefined && (typeof s3Key !== 'string' || s3Key.length > 400)) {
       return Response.json({ error: 'Invalid document location.' }, { status: 400 });

@@ -83,3 +83,37 @@ body:before { background-image:repeating-radial-gradient(circle at 13px 26px,rgb
 .accessibility-icon-step_free { background:var(--blue); }.accessibility-icon-visual_assistance { background:var(--marker); }.accessibility-icon-hearing_communication { background:var(--pink); }.accessibility-icon-reduced_walking { background:var(--mint); }
 .accessibility-effect-icon { display:inline-flex; align-items:center; gap:4px; }
 .deadline-board { background:var(--paper-deep); border-color:var(--ink); }.countdown-note { color:var(--ink); border-color:var(--ink); background:var(--marker); }.do-now { background:var(--paper); border-color:var(--ink); }.reminder-item { border-color:rgba(25,23,18,.35); }.reminder-item strong { color:var(--ink); }.empty-note { background:var(--blue); color:var(--ink); border-color:var(--ink); }.empty-note h2,.empty-note p { color:var(--ink); }.upload-dropzone { background:var(--blue); border-color:var(--ink); color:var(--ink); }.upload-dropzone strong,.upload-dropzone small { color:var(--ink); }.reminder-item:hover { background:rgba(255,228,94,.38); }.reminder-item>b { color:var(--ink); }
+
+/* Public introduction and account forms share the workspace's paper and ink. */
+.raasta-landing { display:grid; gap:clamp(40px,8vw,90px); }
+.landing-hero { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(230px,1fr); gap:clamp(32px,7vw,80px); align-items:center; padding-top:24px; }
+.raasta-landing section.landing-hero::before { content:none; }
+.landing-intro h1 { font-size:clamp(3.25rem,7.4vw,6.9rem); line-height:.96; margin:0 0 24px; }
+.landing-intro h1 span { background:linear-gradient(transparent 65%,var(--marker) 65%,var(--marker) 94%,transparent 94%); }
+.landing-intro p { font-size:clamp(1.12rem,2.5vw,1.45rem); max-width:34rem; margin:0 0 24px; }
+.landing-note, .landing-example, .account-sheet { border:2px solid var(--ink); border-radius:var(--sketch); padding:clamp(20px,4vw,36px); box-shadow:5px 5px 0 var(--ink); }
+.landing-note { background:var(--marker); rotate:2deg; }
+.landing-note h2, .landing-examples h2 { font-size:clamp(1.8rem,4vw,2.8rem); margin:10px 0; }
+.landing-note ul, .landing-example ol { padding-inline-start:1.25rem; margin:16px 0; }
+.landing-note ul { list-style:disc; }
+.landing-example ol { list-style:decimal; }
+.landing-example-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; margin-top:24px; }
+.landing-example h3 { font-size:1.65rem; margin:8px 0; }
+.landing-example p { font-weight:700; }
+.account-sheet { max-width:480px; margin:20px auto; background:var(--paper); }
+.account-sheet h1 { font-size:clamp(2rem,6vw,3rem); margin:0 0 24px; }
+.raasta-form { display:grid; gap:14px; }
+.raasta-form label { display:grid; gap:5px; }
+.raasta-form input:not([type=checkbox]), .raasta-form textarea { width:100%; color:var(--ink); background:transparent; border:1px solid var(--ink); border-radius:5px; padding:8px 10px; }
+.raasta-form input:focus, .raasta-form textarea:focus { outline:2px solid var(--ink); outline-offset:2px; }
+.raasta-form .sketch-button { justify-self:start; }
+.raasta-form .form-error { color:#9d1616; }
+.account-switch { margin:22px 0 0; }
+.account-switch a { text-decoration:underline; }
+@media (max-width:700px) {
+  .landing-hero, .landing-example-grid { grid-template-columns:1fr; }
+  .account-navigation { flex-wrap:wrap; gap:8px 14px; }
+  .account-navigation .raasta-navlinks { order:3; flex-basis:100%; flex-wrap:wrap; }
+  .account-navigation .raasta-navlinks a:not(.sketch-button) { display:inline; }
+}
+.journey-create { max-width:660px; }

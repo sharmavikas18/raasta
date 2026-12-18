@@ -6,12 +6,13 @@ import { Navigation } from './Navigation';
 
 interface AppShellProps {
   children: React.ReactNode;
+  signedIn: boolean;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ children }) => {
+export const AppShell: React.FC<AppShellProps> = ({ children, signedIn }) => {
   return (
     <div className="notebook-shell">
-      <Navigation />
+      <Navigation signedIn={signedIn} />
       <main className="notebook-main">{children}</main>
     </div>
   );

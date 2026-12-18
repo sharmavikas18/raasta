@@ -58,7 +58,7 @@ class JourneyStore {
     });
   }
 
-  public async ensureAccount(userId: string, email: string | null): Promise<void> {
+  public async ensureAccount(userId: string, email: string | null, accountName = 'Raasta user'): Promise<void> {
     // Avoid opening a write transaction on every authenticated read.
     if ((await this.users.get(userId))?.verifiedEmail === email) return;
     await transaction(async () => {
@@ -68,7 +68,7 @@ class JourneyStore {
       await this.users.set(userId, {
         ...existing,
         id: userId,
-        name: 'Raasta user',
+        name: existing?.name ?? accountName,
         verifiedEmail: email,
         preferredLanguage: existing?.preferredLanguage ?? 'en',
         accessibilityPreferences: existing?.accessibilityPreferences ?? [],

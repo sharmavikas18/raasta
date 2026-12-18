@@ -6,6 +6,9 @@ import { signPdfUpload } from '@/lib/storage/pdfs';
 export async function POST(request: Request) {
   try {
     const userId = await requireUser(request);
+    if (process.env.MOCK_AI !== 'false' && userId.startsWith('account_')) {
+      return Response.json({ error: 'Document analysis is unavailable. You can build a journey from your own steps.' }, { status: 503 });
+    }
     const { fileName, contentType, size } = await request.json() ?? {};
     if (typeof fileName !== 'string' || fileName.length > 180 || !/\.pdf$/i.test(fileName) ||
       (contentType && contentType !== 'application/pdf')) {

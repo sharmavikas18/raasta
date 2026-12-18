@@ -83,7 +83,7 @@ export default function MyJourneysPage() {
             No Journeys Found
           </h3>
           <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-            You don't have any journeys in this filter view. Start one by typing a goal or uploading an official circular.
+            There are no journeys in this view. Create a journey to get started.
           </p>
           <Link
             href="/journeys/new"

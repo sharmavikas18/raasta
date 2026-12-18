@@ -31,7 +31,6 @@ export const DoThisNowCard: React.FC<DoThisNowCardProps> = ({
     );
   }
 
-  const isCritical = nextAction.urgency === 'CRITICAL';
 
   return (
     <div className="relative overflow-hidden rounded-2xl border-2 border-orange-500/40 dark:border-orange-500/30 bg-gradient-to-br from-orange-500/10 via-amber-500/5 to-transparent p-6 shadow-md shadow-orange-500/5">

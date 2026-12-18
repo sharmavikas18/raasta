@@ -1,6 +1,6 @@
 # Raasta
 
-Raasta turns a goal or scholarship notice into a plan with prerequisites, a readiness estimate, and a next action. The Next.js app includes a demo account and fixed AI responses for local development.
+Raasta turns a goal or scholarship notice into a plan with prerequisites, a readiness estimate, and a next action. The landing page shows public examples. Users can create an account, set accessibility preferences, and build private journeys from their own tasks.
 
 ## Run locally
 
@@ -11,10 +11,13 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Local development uses mock extraction by default. SQLite stores journeys, profiles, notices, and reminder delivery state in `.raasta/raasta.sqlite`. Set `RAASTA_DATABASE_PATH` to use a different path. Mount this path on a persistent volume for production and include it in backups. Serve the app and run its background endpoint against the same local database on one host. Independent instances with separate or ephemeral disks will have separate state. On Vercel, attach a Turso database and set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` through the integration. The backend requires hosted storage on Vercel and initializes its SQLite schema on demand. Use separate databases for Preview and Production.
+Open http://localhost:3000. Create a local account and build a manual journey. The fixed AI responses are reserved for test identities. SQLite stores journeys, profiles, notices, and reminder delivery state in `.raasta/raasta.sqlite`. Set `RAASTA_DATABASE_PATH` to use a different path. Mount this path on a persistent volume for production and include it in backups. Serve the app and run its background endpoint against the same local database on one host. Independent instances with separate or ephemeral disks will have separate state. On Vercel, attach a Turso database and set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` through the integration. The backend requires hosted storage on Vercel and initializes its SQLite schema on demand. Use separate databases for Preview and Production.
 
 ```sh
 npm test
+# Against a running local server with no test identity override
+node tests/accountFlows.mjs
+
 RAASTA_TEST_IDENTITIES=true npm run dev
 # In another terminal, against the demo server
 node tests/e2eHttpIntegration.mjs
@@ -26,7 +29,9 @@ Stop the dev server before running `npm run test:production-flows`. That suite s
 
 ### Accounts
 
-Run Raasta behind a trusted identity gateway that signs users in and forwards traffic to a private Raasta upstream. Set `RAASTA_ORIGIN` to the external app origin, for example `https://raasta.example.com`, and `RAASTA_GATEWAY_SECRET` to a random secret of at least 32 characters. At the gateway, strip any inbound copies of the following headers, then inject them from the authenticated session and server configuration.
+Set `BETTER_AUTH_SECRET` to a stable random secret of at least 32 characters and use HTTPS. Use `RAASTA_ORIGIN` or `BETTER_AUTH_URL` for the public account origin. Account tables and rate limits use the same deployment database as the journey engine. A deployment without AI credentials should leave mock mode enabled and users can still build their own plans. Email/password accounts currently sign in immediately. Their email is treated as unverified, so account notifications require a separate verified identity flow.
+
+For service integrations and the live smoke test, you can optionally run Raasta behind a trusted identity gateway that forwards verified identities to the backend. Set `RAASTA_ORIGIN` to the external app origin, for example `https://raasta.example.com`, and `RAASTA_GATEWAY_SECRET` to a random secret of at least 32 characters. At the gateway, strip any inbound copies of the following headers, then inject them from the authenticated session and server configuration.
 
 | Header | Value |
 | --- | --- |
@@ -34,7 +39,7 @@ Run Raasta behind a trusted identity gateway that signs users in and forwards tr
 | `x-raasta-verified-email` | Email from the verified identity claim. Omit it when the identity provider has not verified the address. |
 | `x-raasta-gateway-secret` | The same secret as `RAASTA_GATEWAY_SECRET`, supplied by the gateway. |
 
-Keep the application upstream private and treat the shared gateway secret as a credential. The app derives its account ID from the authenticated subject, so the same account sees its saved plans on any device after gateway sign-in. Serve the production app over HTTPS. `RAASTA_TEST_IDENTITIES` is for tests only. A production build can explicitly opt into the shared demo via `RAASTA_DEMO_MODE=true`; keep that off for real users.
+Keep the application upstream private and treat the shared gateway secret as a credential. The app derives its account ID from the authenticated subject, so the same account sees its saved plans on any device after gateway sign-in. Serve the production app over HTTPS. `RAASTA_TEST_IDENTITIES` is for tests only.
 
 ### Private PDFs
 
@@ -50,12 +55,12 @@ For email reminders, set `RESEND_API_KEY` and `RAASTA_EMAIL_FROM` to a verified 
 
 ## API workflows
 
-The existing browser screens keep their current navigation and one-click document behavior. Integrations can use the following endpoints for actions that have no current browser control.
+The browser asks the user to review a notice before creating a journey. Integrations can use the same endpoints.
 
 | Method and path | Behavior |
 | --- | --- |
 | `POST /api/documents/upload-url` | Request a private PDF upload URL with `fileName`, `contentType`, and `size`. |
-| `POST /api/documents` | Analyze `s3Key` or `documentText`. Pass `draft: true` to stop at review. The existing browser submits without `draft` and receives a journey with an unconfirmed deadline. |
+| `POST /api/documents` | Analyze `s3Key` or `documentText`. Pass `draft: true` to stop at review. Requests without `draft` still receive a journey with an unconfirmed deadline. |
 | `GET /api/documents/:id` | Read the extraction, including the deadline excerpt and PDF page when available, eligibility, documents, and uncertainties. |
 | `PATCH /api/documents/:id` | Correct extraction fields before publishing. Pass a deadline with an explicit ISO 8601 time and offset, or `null`. |
 | `POST /api/documents/:id` | Publish or confirm with `{ "confirmed": true }`. Repeated requests return the same journey. |

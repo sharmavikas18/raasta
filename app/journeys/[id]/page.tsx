@@ -21,7 +21,6 @@ export default function JourneyDetailPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeChange, setActiveChange] = useState<ChangeEvent | null>(null);
-  const [isSimulating, setIsSimulating] = useState(false);
 
   useEffect(() => {
     async function loadDetail() {
@@ -37,8 +36,8 @@ export default function JourneyDetailPage({
         if (data.changeEvents && data.changeEvents.length > 0) {
           setActiveChange(data.changeEvents[0]);
         }
-      } catch (err: any) {
-        setError(err?.message || 'Error loading journey');
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Error loading journey');
       } finally {
         setLoading(false);
       }
@@ -63,42 +62,6 @@ export default function JourneyDetailPage({
       }
     } catch (err) {
       console.error('Failed to update node status:', err);
-    }
-  };
-
-  // Demo Trigger: Simulate Venue Relocation (AT-07)
-  const handleSimulateVenueChange = async () => {
-    if (!detail) return;
-    setIsSimulating(true);
-    try {
-      // Find the venue node or first preparation node
-      const targetNode =
-        detail.nodes.find(
-          (n) => n.title.toLowerCase().includes('venue') || n.title.toLowerCase().includes('hall')
-        ) || detail.nodes[0];
-
-      const res = await fetch(`/api/journeys/${detail.journey.id}/changes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nodeId: targetNode.id,
-          changeType: 'VENUE_CHANGE',
-          oldValue: 'Bharat Mandapam (Pragati Maidan Hall 5)',
-          newValue: 'India Habitat Centre (Lodhi Road Main Auditorium)',
-        }),
-      });
-
-      if (res.ok) {
-        const updated = await res.json();
-        setDetail(updated);
-        if (updated.changeEvents && updated.changeEvents.length > 0) {
-          setActiveChange(updated.changeEvents[0]);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to simulate change:', err);
-    } finally {
-      setIsSimulating(false);
     }
   };
 
@@ -173,19 +136,8 @@ export default function JourneyDetailPage({
           </p>
         </div>
 
-        {/* Demo Controls Bar */}
+        {/* Journey controls */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleSimulateVenueChange}
-            disabled={isSimulating}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-xs font-bold transition-colors"
-            title="Simulate external venue relocation to test downstream change propagation (AT-07)"
-          >
-            <Icon name="zap" />
-            <span>{isSimulating ? 'Simulating...' : 'Simulate Venue Change'}</span>
-          </button>
-
           <Link
             href="/profile"
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 transition-colors"
