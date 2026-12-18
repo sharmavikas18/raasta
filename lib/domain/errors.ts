@@ -6,6 +6,10 @@
  * engine to Next.js.
  */
 export type DomainErrorCode =
+  | 'AUTH_REQUIRED'
+  | 'DOCUMENT_NOT_FOUND'
+  | 'CONFLICT'
+  | 'SERVICE_UNAVAILABLE'
   | 'FORBIDDEN_OWNERSHIP_MISMATCH'
   | 'JOURNEY_NOT_FOUND'
   | 'NODE_NOT_FOUND'
@@ -34,8 +38,15 @@ export function isDomainError(error: unknown): error is DomainError {
 
 export function domainErrorStatus(error: DomainError): number {
   switch (error.code) {
+    case 'AUTH_REQUIRED':
+      return 401;
+    case 'CONFLICT':
+      return 409;
+    case 'SERVICE_UNAVAILABLE':
+      return 503;
     case 'FORBIDDEN_OWNERSHIP_MISMATCH':
       return 403;
+    case 'DOCUMENT_NOT_FOUND':
     case 'JOURNEY_NOT_FOUND':
     case 'NODE_NOT_FOUND':
       return 404;

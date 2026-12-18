@@ -1,5 +1,6 @@
 // RAASTA API — POST & GET /api/journeys — PRD §25
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api/identity';
 import { journeyStore } from '@/lib/domain/journeyStore';
 import { extractGoalIntent } from '@/lib/api/bedrock';
 import { Journey, JourneyNode, Dependency } from '@/types/domain';
@@ -7,8 +8,8 @@ import { routeErrorResponse } from '@/lib/api/routeError';
 
 export async function GET(request: NextRequest) {
   try {
-    const userId = request.headers.get('x-user-id') || 'usr_demo_antigravity_01';
-    const journeys = journeyStore.getJourneys(userId);
+    const userId = await requireUser(request);
+    const journeys = await journeyStore.getJourneys(userId);
     return NextResponse.json({ journeys });
   } catch (error: unknown) {
     return routeErrorResponse(error, 'Failed to fetch journeys');
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const userId = request.headers.get('x-user-id') || 'usr_demo_antigravity_01';
+    const userId = await requireUser(request);
     const body: { intent?: unknown; context?: unknown } = await request.json();
     const { intent } = body;
 
@@ -97,13 +98,13 @@ export async function POST(request: NextRequest) {
     });
 
     // Save into journeyStore
-    const detail = journeyStore.createJourney(newJourney, nodes, dependencies, []);
+    const detail = await journeyStore.createJourney(newJourney, nodes, dependencies, []);
 
     // Check if user has active accessibility constraints to auto-adapt
-    const user = journeyStore.getUser(userId);
+    const user = await journeyStore.getUser(userId);
     const hasActiveAcc = user.accessibilityPreferences.some((p) => p.enabled);
     const finalDetail = hasActiveAcc
-      ? journeyStore.adaptAccessibility(journeyId, userId)
+      ? await journeyStore.adaptAccessibility(journeyId, userId)
       : detail;
 
     return NextResponse.json({

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "raasta-reminders": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/internal/jobs",
+      "requestMethod": "POST"
+    }
+  }
+}

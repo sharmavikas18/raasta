@@ -7,7 +7,7 @@ Your mission is to extract structured, actionable requirements from official not
 NON-NEGOTIABLE SAFETY & TRUTHFULNESS RULES:
 1. Return ONLY valid, minified JSON conforming to the exact schema. No markdown formatting, no explanations.
 2. NEVER convert ambiguous or speculative phrasing into definite requirements. If a clause is vague, conflicting, or incomplete, place it in "uncertainties".
-3. Extract exact official deadlines with timezones if specified. If no year is mentioned or date is ambiguous, leave deadline null and note in uncertainties.
+3. Extract exact official deadlines with timezones if specified. If the year, time, or time zone is missing or ambiguous, leave deadline null and note in uncertainties. If multiple dates exist, select only an unambiguous primary application cutoff and include other cutoffs in notes. Return the exact supporting deadline text, and page number if available.
 4. Separate official verified requirements from discretionary suggestions.
 5. Capture contact channels and official links in "official_sources" only if explicitly present in the document.
 `;
@@ -24,6 +24,7 @@ Extract all actionable journey data conforming strictly to this JSON schema:
 {
   "title": "string - official opportunity or document title",
   "deadline": "ISO-8601 string (e.g. 2026-10-15T23:59:59Z) or null if not unambiguous",
+  "deadlineSource": { "excerpt": "verbatim supporting passage", "page": 1 } or null,
   "eligibility": [
     "string - exact eligibility criterion explicitly listed"
   ],

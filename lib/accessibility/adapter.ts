@@ -30,13 +30,30 @@ export function adaptJourneyForAccessibility(
   preferences: UserProfileConstraint[]
 ): AccessibilityAdaptationResult {
   const activePrefs = preferences.filter((p) => p.enabled);
-  let updatedNodes = [...nodes];
-  let updatedDependencies = [...dependencies];
-  let updatedEvidence = [...evidence];
+  const disabledReason = 'This accessibility preference is currently disabled.';
+  const suffixByType: Record<ConstraintType, string> = {
+    STEP_FREE: 'step-free', VISUAL_ASSISTANCE: 'visual',
+    HEARING_COMMUNICATION: 'hearing', REDUCED_WALKING: 'reduced-walking',
+  };
+  const now = new Date().toISOString();
+  const preferenceByNode = new Map(preferences.map((preference) => [
+    `${journeyId}-acc-${suffixByType[preference.constraintType]}`, preference,
+  ]));
+  const updatedNodes = nodes.map((node): JourneyNode => {
+    const preference = preferenceByNode.get(node.id);
+    if (!preference || node.type !== 'ACCESSIBILITY' || node.status === 'COMPLETED') return node;
+    if (!preference.enabled && node.status !== 'NOT_APPLICABLE') {
+      return { ...node, status: 'NOT_APPLICABLE', blockedReason: disabledReason, updatedAt: now };
+    }
+    if (preference.enabled && node.blockedReason === disabledReason) {
+      return { ...node, status: 'NEEDS_VERIFICATION', blockedReason: null, updatedAt: now };
+    }
+    return node;
+  });
+  const updatedDependencies = [...dependencies];
+  const updatedEvidence = [...evidence];
   const addedEvents: ChangeEvent[] = [];
   const impactSummary: string[] = [];
-
-  const now = new Date().toISOString();
 
   for (const pref of activePrefs) {
     switch (pref.constraintType) {
@@ -245,7 +262,6 @@ export function adaptJourneyForAccessibility(
     }
   }
 
-  // If a preference was turned off, we preserve existing user-modified nodes but could flag them
   return {
     updatedNodes,
     updatedDependencies,

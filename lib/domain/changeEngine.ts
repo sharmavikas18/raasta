@@ -8,6 +8,7 @@ import type {
   ChangeType,
 } from '../../types/domain.ts';
 import { DomainError } from './errors.ts';
+import { getDownstreamNodeIds } from './graph.ts';
 
 export interface ChangeSimulationResult {
   updatedNodes: JourneyNode[];
@@ -36,21 +37,8 @@ export function applyJourneyChange(
     throw new DomainError('NODE_NOT_FOUND', 'Journey node not found.');
   }
 
-  const affectedNodeIds: string[] = [targetNodeId];
+  const affectedNodeIds = getDownstreamNodeIds(targetNodeId, dependencies);
   const impactMessages: string[] = [];
-
-  // Find all downstream dependent nodes
-  function collectDownstream(nodeId: string) {
-    const directDeps = dependencies.filter((d) => d.fromNodeId === nodeId);
-    for (const dep of directDeps) {
-      if (!affectedNodeIds.includes(dep.toNodeId)) {
-        affectedNodeIds.push(dep.toNodeId);
-        collectDownstream(dep.toNodeId);
-      }
-    }
-  }
-
-  collectDownstream(targetNodeId);
 
   const now = new Date().toISOString();
 
@@ -69,30 +57,18 @@ export function applyJourneyChange(
         node.blockedReason = null;
         node.nextAction = `Verify new venue location at ${newValue} and check updated entrance guide`;
         node.updatedAt = now;
-      } else if (
-        affectedNodeIds.includes(node.id) &&
-        node.title.toLowerCase().includes('travel') ||
-        affectedNodeIds.includes(node.id) &&
-        node.title.toLowerCase().includes('transit') ||
-        affectedNodeIds.includes(node.id) &&
-        node.title.toLowerCase().includes('commute') ||
-        affectedNodeIds.includes(node.id) &&
-        node.title.toLowerCase().includes('metro') ||
-        affectedNodeIds.includes(node.id) &&
-        node.title.toLowerCase().includes('cab')
-      ) {
+      } else if (affectedNodeIds.has(node.id) && /travel|transit|commute|metro|cab/i.test(node.title)) {
         node.status = 'NEEDS_VERIFICATION';
         node.blockedReason = `Venue changed to ${newValue}; transit route must be re-planned.`;
         node.nextAction = `Re-plan transit route to ${newValue}`;
         node.updatedAt = now;
-        if (!affectedNodeIds.includes(node.id)) affectedNodeIds.push(node.id);
-      } else if (node.type === 'ACCESSIBILITY') {
+      } else if (node.type === 'ACCESSIBILITY' && node.status !== 'NOT_APPLICABLE') {
         node.status = 'NEEDS_VERIFICATION';
         node.blockedReason = `Venue changed; previous accessibility information is now STALE/UNKNOWN.`;
         node.nextAction = `Contact new venue at ${newValue} to confirm step-free access and accommodations`;
         node.updatedAt = now;
-        if (!affectedNodeIds.includes(node.id)) affectedNodeIds.push(node.id);
-      } else if (affectedNodeIds.includes(node.id) && node.status === 'COMPLETED') {
+        affectedNodeIds.add(node.id);
+      } else if (affectedNodeIds.has(node.id) && node.status === 'COMPLETED') {
         // Downstream completed tasks may need review
         node.status = 'NEEDS_VERIFICATION';
         node.blockedReason = `Upstream venue change may invalidate previous confirmation.`;
@@ -101,17 +77,23 @@ export function applyJourneyChange(
       }
     }
   } else if (changeType === 'DATE_CHANGE') {
+    const newDate = Date.parse(newValue);
+    if (!Number.isFinite(newDate) || !/(?:Z|[+-]\d{2}:\d{2})$/.test(newValue)) {
+      throw new DomainError('INVALID_UPDATE', 'Provide a valid new date with a time zone.');
+    }
+    const previousDate = targetNode.dueAt ? Date.parse(targetNode.dueAt) : Date.parse(oldValue);
+    const offset = newDate - previousDate;
     impactMessages.push(`Schedule adjusted from "${oldValue}" to "${newValue}".`);
-    impactMessages.push('Deadlines and buffer times adjusted.');
-    impactMessages.push('Downstream booking and reservation confirmations need review.');
+    impactMessages.push('Review affected dates and booking confirmations.');
 
     for (const node of updatedNodes) {
-      if (affectedNodeIds.includes(node.id)) {
-        node.updatedAt = now;
-        if (node.status === 'COMPLETED') {
-          node.status = 'NEEDS_VERIFICATION';
-          node.nextAction = `Confirm booking aligns with new date (${newValue})`;
-        }
+      if (!affectedNodeIds.has(node.id)) continue;
+      node.updatedAt = now;
+      if (node.id === targetNodeId) node.dueAt = new Date(newDate).toISOString();
+      else if (node.dueAt && Number.isFinite(offset)) node.dueAt = new Date(Date.parse(node.dueAt) + offset).toISOString();
+      if (node.status === 'COMPLETED') {
+        node.status = 'NEEDS_VERIFICATION';
+        node.nextAction = `Confirm this step aligns with the new date (${newValue})`;
       }
     }
   } else {
@@ -124,7 +106,7 @@ export function applyJourneyChange(
   }
 
   const changeEvent: ChangeEvent = {
-    id: `event-chg-${Date.now()}`,
+    id: `event-chg-${crypto.randomUUID()}`,
     journeyId,
     nodeId: targetNodeId,
     changeType,
@@ -138,7 +120,7 @@ export function applyJourneyChange(
   return {
     updatedNodes,
     changeEvent,
-    affectedNodeIds,
+    affectedNodeIds: [...affectedNodeIds],
     impactMessages,
   };
 }

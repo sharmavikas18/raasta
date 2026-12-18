@@ -5,7 +5,6 @@ import type {
   JourneyNode,
   Dependency,
   ReadinessResult,
-  NodeStatus,
 } from '../../types/domain.ts';
 
 const BLOCKER_PENALTY = 5; // percentage points per blocker
@@ -28,18 +27,6 @@ export function calculateReadiness(
   const requiredNodes = nodes.filter((n) => n.isRequired);
   const totalRequired = requiredNodes.length;
 
-  // Not enough data for a meaningful percentage
-  if (totalRequired < MIN_REQUIRED_NODES_FOR_PERCENT) {
-    return {
-      percent: null,
-      totalRequired,
-      completedRequired: 0,
-      blockerCount: 0,
-      criticalUnknowns: 0,
-      qualitativeState: totalRequired === 0 ? 'No requirements identified' : 'Needs preparation',
-    };
-  }
-
   const completedRequired = requiredNodes.filter(
     (n) => n.status === 'COMPLETED' || n.status === 'NOT_APPLICABLE'
   ).length;
@@ -51,6 +38,19 @@ export function calculateReadiness(
     (n) => n.status === 'NEEDS_VERIFICATION' && n.isRequired
   );
   const criticalUnknowns = needsVerification.length;
+
+  if (totalRequired < MIN_REQUIRED_NODES_FOR_PERCENT) {
+    return {
+      percent: null,
+      totalRequired,
+      completedRequired,
+      blockerCount,
+      criticalUnknowns,
+      qualitativeState: totalRequired === 0
+        ? 'No requirements identified'
+        : completedRequired === totalRequired ? 'Requirements complete' : 'Needs preparation',
+    };
+  }
 
   // Count blocking dependencies that are unresolved
   const blockingDeps = dependencies.filter((d) => d.isBlocking);
