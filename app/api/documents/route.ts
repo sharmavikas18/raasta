@@ -48,7 +48,7 @@ export async function POST(request: Request) {
       try {
         const key = notice.uploadedToS3 ? await snapshotPdf(notice.key!, notice.size!) : notice.key;
         const extraction = notice.uploadedToBlob
-          ? await extractPdfBytes(await readBlobPdf(notice.key!, notice.size!))
+          ? await extractPdfBytes(await readBlobPdf(notice.key!, notice.size!), notice.fileName)
           : key
             ? await extractPdfFromS3(key, notice.fileName)
             : await extractDocumentRequirements(documentText, notice.fileName);

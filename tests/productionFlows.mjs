@@ -13,11 +13,20 @@ const gatewaySecret = 'raasta-local-gateway-integration-test';
 const jobSecret = 'raasta-local-job-worker-integration-test';
 const port = process.env.RAASTA_TEST_PORT || '3188';
 const origin = `http://127.0.0.1:${port}`;
+const useBrevo = process.env.RAASTA_TEST_BREVO === 'true';
 const mail = [];
 const provider = createServer(async (request, response) => {
   let body = '';
   for await (const chunk of request) body += chunk;
-  mail.push({ key: request.headers['idempotency-key'], body: JSON.parse(body) });
+  const payload = JSON.parse(body);
+  if (useBrevo) {
+    assert.equal(request.headers['api-key'], 'local-test-only');
+    assert.equal(payload.sender.email, 'test@example.com');
+  }
+  mail.push(useBrevo ? {
+    key: payload.headers?.idempotencyKey,
+    body: { ...payload, to: (payload.messageVersions?.[0].to ?? payload.to).map(({ email }) => email), text: payload.textContent },
+  } : { key: request.headers['idempotency-key'], body: payload });
   // First delivery for a candidate can be configured to return a transient error.
   response.writeHead(200, { 'Content-Type': 'application/json' });
   response.end(JSON.stringify({ id: 'local-only-mail' }));
@@ -40,7 +49,9 @@ async function start() {
       RAASTA_TEST_IDENTITIES: 'true',
       RAASTA_TEST_EMAIL_ENDPOINT: `http://127.0.0.1:${provider.address().port}/emails`,
       RESEND_API_KEY: 'local-test-only',
-      RAASTA_EMAIL_FROM: 'Raasta <test@example.com>',
+      BREVO_API_KEY: 'local-test-only',
+      RAASTA_EMAIL_PROVIDER: useBrevo ? 'brevo' : 'resend',
+      RAASTA_EMAIL_FROM: useBrevo ? 'test@example.com' : 'Raasta <test@example.com>',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

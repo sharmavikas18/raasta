@@ -1,3 +1,4 @@
+import { cloudflareSelected, generateCloudflareText } from '@/lib/api/cloudflare';
 import { gatewaySelected, generateRaastaText } from '@/lib/api/gateway';
 import { readPrivatePdf } from '@/lib/storage/pdfs';
 // RAASTA Bedrock Adapter Service — PRD §15, §23, §30, AT-09, AT-10
@@ -14,7 +15,7 @@ import {
 export const BEDROCK_MODEL_ID =
   process.env.BEDROCK_MODEL_ID || 'anthropic.claude-3-haiku-20240307-v1:0';
 
-export const IS_MOCK_AI = !gatewaySelected && process.env.MOCK_AI !== 'false';
+export const IS_MOCK_AI = !gatewaySelected && !cloudflareSelected && process.env.MOCK_AI !== 'false';
 
 export interface BedrockInvokeOptions {
   systemPrompt: string;
@@ -32,6 +33,9 @@ export async function invokeBedrockModel(options: BedrockInvokeOptions): Promise
     return getMockModelResponse(options);
   }
 
+  if (cloudflareSelected) {
+    return generateCloudflareText(options.systemPrompt, options.userPrompt, options.maxTokens ?? 2048);
+  }
   if (gatewaySelected) return generateRaastaText(options.systemPrompt, options.userPrompt, options.maxTokens ?? 2048);
 
   // Live Bedrock execution
@@ -155,10 +159,21 @@ export async function extractPdfFromS3(s3Key: string, fileName: string) {
     return extractDocumentRequirements('[PDF uploaded to private S3]', fileName);
   }
 
-  return extractPdfBytes(await readPrivatePdf(s3Key));
+  return extractPdfBytes(await readPrivatePdf(s3Key), fileName);
 }
 
-export async function extractPdfBytes(pdf: Uint8Array) {
+export async function extractPdfBytes(pdf: Uint8Array, fileName?: string) {
+  if (cloudflareSelected) {
+    const { readPdfText } = await import('@/lib/storage/pdf-text');
+    const text = await readPdfText(pdf);
+    const extraction = await extractDocumentRequirements(text, fileName);
+    const normalize = (source: string) => source.replace(/\s+/g, ' ').trim();
+    if (extraction?.deadlineSource && !normalize(text).includes(normalize(extraction.deadlineSource.excerpt))) {
+      extraction.deadlineSource = undefined;
+    }
+    return extraction;
+  }
+
   const userPrompt = buildDocumentUserPrompt('Read the attached PDF as the source of truth.');
   if (gatewaySelected) {
     const raw = await generateRaastaText(DOCUMENT_SYSTEM_PROMPT, userPrompt, 4096, pdf);

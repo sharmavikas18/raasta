@@ -1,13 +1,15 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { query, transaction } from '@/lib/storage/database';
 import { deleteBlobPdf } from '@/lib/storage/blob-pdfs';
 import { deletePdf } from '@/lib/storage/pdfs';
 import { notices } from './documents';
-import { emailDeliveryConfig } from '@/lib/api/email';
+import { deliverEmail, emailDeliveryConfig, type DeliveryEmail, type EmailDelivery } from '@/lib/api/email';
 import type { Journey, User } from '@/types/domain';
 
 const DAY_MS = 86_400_000;
 const CLAIM_MS = 60_000;
+// Brevo deduplicates batch requests for 30 minutes. Leave room for the request itself.
+const BREVO_RETRY_WINDOW_MS = 29 * 60_000;
 
 interface Candidate {
   id: string;
@@ -16,14 +18,8 @@ interface Candidate {
   email: string;
 }
 
-interface Email {
-  from: string;
-  to: string[];
-  subject: string;
-  text: string;
-}
-
-type Config = { apiKey: string; from: string; origin: string; endpoint: string };
+type Email = DeliveryEmail & { brevo?: { key: string; retryUntil: number } };
+type Config = EmailDelivery & { origin: string };
 
 function config(): Config | null {
   const delivery = emailDeliveryConfig();
@@ -64,14 +60,14 @@ function claim(candidate: Candidate, settings: Config, now: number) {
     if (row) {
       const email = JSON.parse(String(row.payload)) as Email;
       if (row.state !== 'pending' || Number(row.retry_at) > now) return null;
-      if (email.to[0] !== current.email) {
-        // An earlier send could have been accepted. Keep its original idempotency key
-        // and stop retrying to the former address.
+      if (email.to[0] !== current.email || Boolean(email.brevo) !== (settings.provider === 'brevo') ||
+        (email.brevo && now >= email.brevo.retryUntil)) {
+        // An earlier send could have been accepted. Stop if we can no longer safely retry it.
         await query("UPDATE reminder_attempts SET state = 'cancelled', payload = '{}' WHERE id = ?", id);
         return null;
       }
       await query('UPDATE reminder_attempts SET retry_at = ?, attempts = attempts + 1 WHERE id = ?', now + CLAIM_MS, id);
-      return { id, payload: String(row.payload), attempt: Number(row.attempts) + 1 };
+      return { id, email, attempt: Number(row.attempts) + 1 };
     }
 
     const email: Email = {
@@ -80,9 +76,12 @@ function claim(candidate: Candidate, settings: Config, now: number) {
       subject: `Raasta deadline reminder: ${current.title.replace(/[\r\n]/g, ' ').slice(0, 150)}`,
       text: `${current.title} is due within 24 hours.\n\nConfirmed deadline: ${current.deadline} (UTC).\n\nOpen your plan: ${new URL(`/journeys/${current.id}`, settings.origin)}`,
     };
+    if (settings.provider === 'brevo') {
+      email.brevo = { key: randomUUID(), retryUntil: now + BREVO_RETRY_WINDOW_MS };
+    }
     const payload = JSON.stringify(email);
     await query('INSERT INTO reminder_attempts (id, payload, retry_at) VALUES (?, ?, ?)', id, payload, now + CLAIM_MS);
-    return { id, payload, attempt: 1 };
+    return { id, email, attempt: 1 };
   });
 }
 
@@ -98,18 +97,8 @@ export async function runReminderJobs() {
       if (!job) continue;
       processed += 1;
       try {
-        const response = await fetch(settings.endpoint, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${settings.apiKey}`,
-            'Content-Type': 'application/json',
-            'Idempotency-Key': job.id,
-          },
-          body: job.payload,
-          signal: AbortSignal.timeout(8_000),
-        });
-        await response.body?.cancel();
-        if (response.ok) {
+        const response = await deliverEmail(settings, job.email, job.email.brevo?.key ?? job.id);
+        if (response.accepted) {
           await query("UPDATE reminder_attempts SET state = 'sent', payload = '{}' WHERE id = ?", job.id);
           results.sent += 1;
           continue;
