@@ -1,10 +1,12 @@
-import { extractDocumentRequirements, extractPdfFromS3 } from '@/lib/api/bedrock';
+import { takeProviderSlot } from '@/lib/api/provider-limit';
+import { extractDocumentRequirements, extractPdfBytes, extractPdfFromS3, IS_MOCK_AI } from '@/lib/api/bedrock';
 import { requireUser } from '@/lib/api/identity';
 import { routeErrorResponse } from '@/lib/api/routeError';
 import {
   finishAnalysis, getNoticeByKey, noticeResponse, notices, publishNotice, reserveNotice, startAnalysis,
 } from '@/lib/domain/documents';
 import { isDomainError } from '@/lib/domain/errors';
+import { readBlobPdf } from '@/lib/storage/blob-pdfs';
 import { snapshotPdf } from '@/lib/storage/pdfs';
 
 export const maxDuration = 180;
@@ -23,7 +25,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const userId = await requireUser(request);
-    if (process.env.MOCK_AI !== 'false' && userId.startsWith('account_')) {
+    if (IS_MOCK_AI && userId.startsWith('account_')) {
       return Response.json({ error: 'Document analysis is unavailable. You can build a journey from your own steps.' }, { status: 503 });
     }
     const { documentText, fileName, s3Key, draft } = await request.json() ?? {};
@@ -39,12 +41,17 @@ export async function POST(request: Request) {
       : await reserveNotice(userId, typeof fileName === 'string' ? fileName.trim().slice(0, 180) || 'Notice' : 'Notice', null);
 
     if (!notice.extraction) {
+      if (!IS_MOCK_AI && !await takeProviderSlot(userId, 'ai')) {
+        return Response.json({ error: 'You have reached your daily AI planning limit.' }, { status: 429 });
+      }
       const lease = await startAnalysis(notice.id, userId);
       try {
         const key = notice.uploadedToS3 ? await snapshotPdf(notice.key!, notice.size!) : notice.key;
-        const extraction = key
-          ? await extractPdfFromS3(key, notice.fileName)
-          : await extractDocumentRequirements(documentText, notice.fileName);
+        const extraction = notice.uploadedToBlob
+          ? await extractPdfBytes(await readBlobPdf(notice.key!, notice.size!))
+          : key
+            ? await extractPdfFromS3(key, notice.fileName)
+            : await extractDocumentRequirements(documentText, notice.fileName);
         if (!extraction) throw new Error('No usable requirements were returned.');
         if (!notice.key && extraction.deadlineSource) {
           const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();

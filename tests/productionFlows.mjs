@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -141,6 +142,33 @@ try {
   await api(doc, { expect: 404 });
   await api(journey, { expect: 404 });
   assert.equal((await runJobs()).sent, 0);
+  const email = `reminder-${randomUUID()}@example.com`;
+  const registered = await fetch(origin + '/api/auth/sign-up/email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ name: 'Email test account', email, password: `Local-${randomUUID()}` }),
+  });
+  assert.equal(registered.status, 200);
+  const headers = { Cookie: registered.headers.getSetCookie().map(cookie => cookie.split(';')[0]).join('; '), Origin: origin };
+  const personal = await api('/journeys', {
+    method: 'POST', headers, body: { intent: 'Send my application', deadline: nearDeadline, steps: ['Check form', 'Submit form'] },
+  });
+  const optedIn = await api('/profile', {
+    method: 'PATCH', headers, body: { notificationPreferences: { deadlineReminders: true } },
+  });
+  assert.equal(optedIn.verificationPending, true);
+  assert.equal((await runJobs()).sent, 0, 'Do not remind an unverified user.');
+  const verification = mail.find(item => item.body.to[0] === email);
+  assert.equal(verification?.body.subject, 'Verify your Raasta email');
+  const verificationUrl = verification.body.text.match(/https?:\/\/[^\s]+/)[0];
+  const verified = await fetch(verificationUrl, { redirect: 'manual', headers });
+  assert.equal(verified.status, 302);
+  assert.equal((await api('/profile', { headers })).user.verifiedEmail, email);
+  assert.equal((await runJobs()).sent, 1);
+  assert.equal((await runJobs()).sent, 0);
+  assert.equal(mail.filter(item => item.body.to[0] === email).length, 2);
+  await api(`/journeys/${personal.journeyId}`, { method: 'DELETE', headers, expect: 204 });
+  console.log('Passed email verification and one reminder for a real Raasta account.');
   console.log('Passed gateway identity, notice review, concurrent confirmation, persistence, reminder rescheduling and deduplication, and deletion.');
 } catch (error) {
   console.error(logs);

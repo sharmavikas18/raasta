@@ -1,3 +1,4 @@
+import { takeProviderSlot } from '@/lib/api/provider-limit';
 // RAASTA API — POST & GET /api/journeys — PRD §25
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/api/identity';
@@ -35,6 +36,9 @@ export async function POST(request: NextRequest) {
     }
     if (!manual && IS_MOCK_AI && userId.startsWith('account_')) {
       return NextResponse.json({ error: 'AI planning is unavailable. Add your own steps to create a journey.' }, { status: 503 });
+    }
+    if (!manual && !IS_MOCK_AI && !await takeProviderSlot(userId, 'ai')) {
+      return NextResponse.json({ error: 'You have reached your daily AI planning limit.' }, { status: 429 });
     }
     const extracted = isStepList(body.steps)
       ? manualPlan(intent.trim(), body.steps, deadline ?? null)

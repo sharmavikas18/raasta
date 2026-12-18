@@ -16,10 +16,15 @@ function countdown(clock: number, deadline?: string | null) {
   return `${days}d ${hours}h ${minutes}m ${seconds}s`;
 }
 
-export default function PersonalDashboard({ name }: { name: string }) {
+export default function PersonalDashboard({
+  name, emailRemindersAvailable, emailRemindersEnabled, emailVerified,
+}: { name: string; emailRemindersAvailable: boolean; emailRemindersEnabled: boolean; emailVerified: boolean }) {
   const [detail, setDetail] = useState<JourneyDetail | null>(null);
   const [clock, setClock] = useState(() => Date.now());
-  const [remindersOn, setRemindersOn] = useState(false);
+  const [remindersOn, setRemindersOn] = useState(emailRemindersAvailable && emailRemindersEnabled);
+  const [verificationPending, setVerificationPending] = useState(emailRemindersEnabled && !emailVerified);
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const [reminderError, setReminderError] = useState(false);
   const [timerPosition, setTimerPosition] = useState({ x: 0, y: 0 });
   const [dragStart, setDragStart] = useState<{ x: number; y: number; ox: number; oy: number } | null>(null);
 
@@ -60,11 +65,38 @@ export default function PersonalDashboard({ name }: { name: string }) {
   }, [dragStart]);
 
   const enableReminders = async () => {
+    setReminderError(false);
+    if (emailRemindersAvailable) {
+      const enabled = !remindersOn;
+      setReminderBusy(true);
+      try {
+        const response = await fetch('/api/profile', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notificationPreferences: { deadlineReminders: enabled } }),
+        });
+        if (!response.ok) throw new Error('Could not save reminder settings.');
+        const result = await response.json();
+        setRemindersOn(enabled);
+        setVerificationPending(Boolean(enabled && result.verificationPending));
+      } catch {
+        setReminderError(true);
+      } finally {
+        setReminderBusy(false);
+      }
+      return;
+    }
     if (!('Notification' in window)) return;
+    if (remindersOn) {
+      setRemindersOn(false);
+      return;
+    }
     const permission = await Notification.requestPermission();
     setRemindersOn(permission === 'granted');
     if (permission === 'granted') new Notification('Raasta reminders are on', { body: 'We will keep your deadlines visible.' });
   };
+  const reminderLabel = reminderBusy ? 'Saving…' : reminderError ? 'Retry reminders'
+    : remindersOn ? (verificationPending ? 'Check your email' : 'Reminders on') : 'Turn on reminders';
 
   const journey = detail?.journey;
   const next = detail?.nextAction;
@@ -79,7 +111,7 @@ export default function PersonalDashboard({ name }: { name: string }) {
         <div className="hero-actions">
           <Link href="/journeys/new" className="sketch-button">Create a journey →</Link>
           <Link href="/documents" className="scribble-control">Analyze a notice</Link>
-          <button className="scribble-control" onClick={enableReminders}><Icon name="bell" /> {remindersOn ? 'Reminders on' : 'Turn on reminders'}</button>
+          <button className="scribble-control" onClick={enableReminders} disabled={reminderBusy} aria-pressed={remindersOn}><Icon name="bell" /> {reminderLabel}</button>
         </div>
       </section>
 

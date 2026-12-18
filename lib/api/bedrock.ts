@@ -1,3 +1,4 @@
+import { gatewaySelected, generateRaastaText } from '@/lib/api/gateway';
 import { readPrivatePdf } from '@/lib/storage/pdfs';
 // RAASTA Bedrock Adapter Service — PRD §15, §23, §30, AT-09, AT-10
 // Model-agnostic, supports MOCK_AI=true for zero-spend deterministic demos, with single-retry validation.
@@ -13,7 +14,7 @@ import {
 export const BEDROCK_MODEL_ID =
   process.env.BEDROCK_MODEL_ID || 'anthropic.claude-3-haiku-20240307-v1:0';
 
-export const IS_MOCK_AI = process.env.MOCK_AI !== 'false'; // Default to true if unset or MOCK_AI=true
+export const IS_MOCK_AI = !gatewaySelected && process.env.MOCK_AI !== 'false';
 
 export interface BedrockInvokeOptions {
   systemPrompt: string;
@@ -30,6 +31,8 @@ export async function invokeBedrockModel(options: BedrockInvokeOptions): Promise
     // Return mock response based on prompt contents
     return getMockModelResponse(options);
   }
+
+  if (gatewaySelected) return generateRaastaText(options.systemPrompt, options.userPrompt, options.maxTokens ?? 2048);
 
   // Live Bedrock execution
   try {
@@ -152,10 +155,22 @@ export async function extractPdfFromS3(s3Key: string, fileName: string) {
     return extractDocumentRequirements('[PDF uploaded to private S3]', fileName);
   }
 
+  return extractPdfBytes(await readPrivatePdf(s3Key));
+}
+
+export async function extractPdfBytes(pdf: Uint8Array) {
+  const userPrompt = buildDocumentUserPrompt('Read the attached PDF as the source of truth.');
+  if (gatewaySelected) {
+    const raw = await generateRaastaText(DOCUMENT_SYSTEM_PROMPT, userPrompt, 4096, pdf);
+    const parsed = extractAndParseJson(raw);
+    const valid = parsed.success ? validateDocumentExtraction(parsed.parsed) : null;
+    if (!valid?.data) throw new Error('AI_VALIDATION_FAILED: PDF extraction response was invalid');
+    return valid.data;
+  }
+
   try {
     const { BedrockRuntimeClient, ConverseCommand } = await import('@aws-sdk/client-bedrock-runtime');
     const client = new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'ap-south-1' });
-    const pdf = await readPrivatePdf(s3Key);
     const response = await client.send(new ConverseCommand({
       modelId: process.env.BEDROCK_DOCUMENT_MODEL_ID || BEDROCK_MODEL_ID,
       system: [{ text: DOCUMENT_SYSTEM_PROMPT }],
@@ -170,7 +185,7 @@ export async function extractPdfFromS3(s3Key: string, fileName: string) {
               source: { bytes: pdf },
             },
           },
-          { text: buildDocumentUserPrompt('Read the attached PDF as the source of truth.') },
+          { text: userPrompt },
         ],
       }],
     }), { abortSignal: AbortSignal.timeout(90_000) });

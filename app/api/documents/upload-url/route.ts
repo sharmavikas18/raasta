@@ -1,14 +1,13 @@
+import { takeProviderSlot } from '@/lib/api/provider-limit';
 import { routeErrorResponse } from '@/lib/api/routeError';
 import { requireUser } from '@/lib/api/identity';
 import { MAX_PDF_BYTES, notices, reserveNotice } from '@/lib/domain/documents';
+import { blobPdfAvailable, signBlobPdfUpload } from '@/lib/storage/blob-pdfs';
 import { signPdfUpload } from '@/lib/storage/pdfs';
 
 export async function POST(request: Request) {
   try {
     const userId = await requireUser(request);
-    if (process.env.MOCK_AI !== 'false' && userId.startsWith('account_')) {
-      return Response.json({ error: 'Document analysis is unavailable. You can build a journey from your own steps.' }, { status: 503 });
-    }
     const { fileName, contentType, size } = await request.json() ?? {};
     if (typeof fileName !== 'string' || fileName.length > 180 || !/\.pdf$/i.test(fileName) ||
       (contentType && contentType !== 'application/pdf')) {
@@ -18,15 +17,20 @@ export async function POST(request: Request) {
       return Response.json({ error: 'PDF must be smaller than 10 MB.' }, { status: 400 });
     }
 
-    const live = process.env.MOCK_AI === 'false';
-    if (live && !process.env.RAASTA_DOCUMENTS_BUCKET) {
-      // The existing browser treats a 503 as an instruction to use its sample.
-      return Response.json({ error: 'Private PDF storage is unavailable.' }, { status: 422 });
+    const storage = blobPdfAvailable ? 'blob'
+      : process.env.MOCK_AI === 'false' && process.env.RAASTA_DOCUMENTS_BUCKET ? 's3' : undefined;
+    if (!storage && (userId.startsWith('account_') || process.env.MOCK_AI === 'false')) {
+      return Response.json({ error: 'Private PDF storage is unavailable.' }, { status: 503 });
     }
-    const notice = await reserveNotice(userId, fileName, size, live);
-    if (!live) return Response.json({ uploadUrl: null, key: notice.key, mode: 'mock', expiresInSeconds: 0 });
+    if (storage && !await takeProviderSlot(userId, 'pdf-upload')) {
+      return Response.json({ error: 'You have reached your daily PDF upload limit.' }, { status: 429 });
+    }
+    const notice = await reserveNotice(userId, fileName, size, storage);
+    if (!storage) return Response.json({ uploadUrl: null, key: notice.key, mode: 'mock', expiresInSeconds: 0 });
     try {
-      const uploadUrl = await signPdfUpload(notice.key!, size);
+      const uploadUrl = storage === 'blob'
+        ? await signBlobPdfUpload(notice.key!, size, notice.uploadExpiresAt)
+        : await signPdfUpload(notice.key!, size);
       return Response.json({ uploadUrl, key: notice.key, expiresInSeconds: 300 });
     } catch (error) {
       await notices.delete(notice.id);

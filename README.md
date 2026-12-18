@@ -29,7 +29,7 @@ Stop the dev server before running `npm run test:production-flows`. That suite s
 
 ### Accounts
 
-Set `BETTER_AUTH_SECRET` to a stable random secret of at least 32 characters and use HTTPS. Use `RAASTA_ORIGIN` or `BETTER_AUTH_URL` for the public account origin. Account tables and rate limits use the same deployment database as the journey engine. A deployment without AI credentials should leave mock mode enabled and users can still build their own plans. Email/password accounts currently sign in immediately. Their email is treated as unverified, so account notifications require a separate verified identity flow.
+Set `BETTER_AUTH_SECRET` to a stable random secret of at least 32 characters and use HTTPS. Use `RAASTA_ORIGIN` or `BETTER_AUTH_URL` for the public account origin. Account tables and rate limits use the same deployment database as the journey engine. A deployment without AI credentials should leave mock mode enabled and users can still build their own plans. Email/password accounts sign in immediately. If email delivery is configured, the dashboard reminder control sends a verification link before any reminder is eligible.
 
 For service integrations and the live smoke test, you can optionally run Raasta behind a trusted identity gateway that forwards verified identities to the backend. Set `RAASTA_ORIGIN` to the external app origin, for example `https://raasta.example.com`, and `RAASTA_GATEWAY_SECRET` to a random secret of at least 32 characters. At the gateway, strip any inbound copies of the following headers, then inject them from the authenticated session and server configuration.
 
@@ -41,9 +41,11 @@ For service integrations and the live smoke test, you can optionally run Raasta 
 
 Keep the application upstream private and treat the shared gateway secret as a credential. The app derives its account ID from the authenticated subject, so the same account sees its saved plans on any device after gateway sign-in. Serve the production app over HTTPS. `RAASTA_TEST_IDENTITIES` is for tests only.
 
-### Private PDFs
+### Private PDFs and AI
 
-Set `MOCK_AI=false`, `AWS_REGION`, `RAASTA_DOCUMENTS_BUCKET`, and `BEDROCK_DOCUMENT_MODEL_ID`. Choose a Bedrock Converse model that supports PDF input in Converse in the selected region. Set `BEDROCK_MODEL_ID` to a Claude model available to the deployment for goal and pasted-text interpretation. Use a private, dedicated S3 bucket in the selected region with public access blocked. Enable S3 CORS for PUT from `RAASTA_ORIGIN` and allow the browser's `Content-Type` header and any AWS headers in the signed request.
+On Vercel, connect a private Blob store, with `BLOB_STORE_ID` and project OIDC authentication. The app issues a time-bound signed PUT URL for a single object and checks ownership, size, type, and PDF signature before interpretation. Set `RAASTA_AI_PROVIDER=gateway` after enabling AI Gateway access for the Vercel team. The optional `RAASTA_GATEWAY_MODEL` overrides the PDF-capable model. The SDK uses the project OIDC token on Vercel. Browser and API requests still work for manual journeys if no AI provider is enabled.
+
+For AWS instead, set `MOCK_AI=false`, `AWS_REGION`, `RAASTA_DOCUMENTS_BUCKET`, and `BEDROCK_DOCUMENT_MODEL_ID`. Choose a Bedrock Converse model that supports PDF input in Converse in the selected region. Set `BEDROCK_MODEL_ID` to a Claude model available to the deployment for goal and pasted-text interpretation. Use a private, dedicated S3 bucket in the selected region with public access blocked. Enable S3 CORS for PUT from `RAASTA_ORIGIN` and allow the browser's `Content-Type` header and any AWS headers in the signed request.
 
 The app issues five-minute presigned URLs for one object and the nominated byte length, up to 10 MB. Before analysis it checks account ownership, object size, content type, and PDF signature. The server reads an internal copy with no browser upload URL and sends its bytes to Bedrock. The app role needs `s3:PutObject`, `s3:GetObject`, and `s3:DeleteObject` below `private/`, plus model invocation permission. Keep bucket versioning off for this dedicated document bucket or configure a lifecycle to permanently remove noncurrent versions created by writes and deletes.
 
@@ -51,7 +53,7 @@ The app issues five-minute presigned URLs for one object and the nominated byte 
 
 On Vercel, set `CRON_SECRET` to a separate random secret of at least 32 characters. The Vercel schedule calls the job route every 15 minutes. On a self-hosted deployment set `RAASTA_JOB_SECRET` instead and run `npm run jobs` as a supervised process alongside the app. Set `RAASTA_INTERNAL_URL` if the upstream is not `http://127.0.0.1:3000`. A host scheduler can also call `POST /api/internal/jobs` once a minute with `Authorization: Bearer <RAASTA_JOB_SECRET>`. Allow the internal scheduler to reach this endpoint independently of interactive gateway sign-in. Monitor the response counts and the server's structured `notice_analysis_failed`, `reminder_delivery_deferred`, `reminder_delivery_rejected`, and `notice_purge_failed` events.
 
-For email reminders, set `RESEND_API_KEY` and `RAASTA_EMAIL_FROM` to a verified sender. A reminder is eligible within 24 hours when the journey is active, the owner confirmed its deadline, and the account with a verified email opted in. A changed deadline, completed journey, or opt-out makes the previous reminder ineligible. Transient delivery failures retry with the same provider idempotency key. The same job also removes deleted PDFs once the upload URL has expired, and abandons unused upload reservations after one day.
+For email reminders, set `RESEND_API_KEY` and set `RAASTA_EMAIL_FROM` to an address on a verified sending domain. A reminder is eligible within 24 hours when the journey is active, the owner confirmed its deadline, and the account with a verified email opted in. A changed deadline, completed journey, or opt-out makes the previous reminder ineligible. Transient delivery failures retry with the same provider idempotency key. The same job also removes deleted PDFs once the upload URL has expired, and abandons unused upload reservations after one day.
 
 ## API workflows
 

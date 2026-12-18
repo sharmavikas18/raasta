@@ -21,6 +21,10 @@ const schema = [
   )`,
   `CREATE INDEX IF NOT EXISTS records_by_owner
     ON records (collection, json_extract(value, '$.userId'))`,
+  `CREATE TABLE IF NOT EXISTS provider_usage (
+    user_id TEXT NOT NULL, action TEXT NOT NULL, day INTEGER NOT NULL,
+    count INTEGER NOT NULL, PRIMARY KEY (user_id, action, day)
+  )`,
   `CREATE TABLE IF NOT EXISTS reminder_attempts (
     id TEXT PRIMARY KEY, payload TEXT NOT NULL, retry_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'pending'

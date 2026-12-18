@@ -5,6 +5,8 @@ import { LibsqlDialect } from '@libsql/kysely-libsql';
 import { betterAuth } from 'better-auth';
 import { getSessionCookie } from 'better-auth/cookies';
 import { getMigrations } from 'better-auth/db/migration';
+import { emailDeliveryConfig, sendVerificationLink } from '@/lib/api/email';
+import { journeyStore } from '@/lib/domain/journeyStore';
 import { DomainError } from '@/lib/domain/errors';
 
 function makeAuth() {
@@ -25,12 +27,17 @@ function makeAuth() {
   const origin = process.env.BETTER_AUTH_URL || process.env.RAASTA_ORIGIN;
   const hosts = [origin ? new URL(origin).host : null, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL];
   if (!process.env.VERCEL) hosts.push('localhost:*', '127.0.0.1:*', 'localhost', '127.0.0.1');
+  const delivery = emailDeliveryConfig();
   return betterAuth({
     appName: 'Raasta',
     secret,
     database,
     baseURL: { allowedHosts: hosts.filter((host): host is string => Boolean(host)), fallback: origin },
     emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 },
+    emailVerification: delivery ? {
+      sendVerificationEmail: async ({ user, url }) => sendVerificationLink(delivery, user.email, url),
+      afterEmailVerification: async user => journeyStore.ensureAccount(`account_${user.id}`, user.email, user.name),
+    } : undefined,
     rateLimit: {
       enabled: true,
       storage: 'database',

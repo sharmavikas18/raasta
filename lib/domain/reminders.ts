@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { query, transaction } from '@/lib/storage/database';
+import { deleteBlobPdf } from '@/lib/storage/blob-pdfs';
 import { deletePdf } from '@/lib/storage/pdfs';
 import { notices } from './documents';
-import { DomainError } from './errors';
+import { emailDeliveryConfig } from '@/lib/api/email';
 import type { Journey, User } from '@/types/domain';
 
 const DAY_MS = 86_400_000;
@@ -25,19 +26,9 @@ interface Email {
 type Config = { apiKey: string; from: string; origin: string; endpoint: string };
 
 function config(): Config | null {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.RAASTA_EMAIL_FROM;
+  const delivery = emailDeliveryConfig();
   const origin = process.env.RAASTA_ORIGIN;
-  if (!apiKey && !from) return null;
-  if (!apiKey || !from || !origin) {
-    throw new DomainError('SERVICE_UNAVAILABLE', 'Email reminders are not fully configured.');
-  }
-  return {
-    apiKey, from, origin,
-    endpoint: process.env.NODE_ENV !== 'production' && process.env.RAASTA_TEST_IDENTITIES === 'true' && process.env.RAASTA_TEST_EMAIL_ENDPOINT
-      ? process.env.RAASTA_TEST_EMAIL_ENDPOINT
-      : 'https://api.resend.com/emails',
-  };
+  return delivery && origin ? { ...delivery, origin } : null;
 }
 
 async function eligible(now: number, journeyId: string | null = null): Promise<Candidate[]> {
@@ -140,6 +131,7 @@ export async function runReminderJobs() {
   }
 
   const now = Date.now();
+  await query('DELETE FROM provider_usage WHERE day < ?', Math.floor(now / DAY_MS) - 1);
   const expired = (await notices.values()).filter((notice) => notice.key && notice.uploadExpiresAt <= now &&
     (notice.removedAt || (!notice.extraction && (notice.leaseUntil ?? 0) <= now && notice.createdAt < now - DAY_MS)));
   for (const notice of expired.slice(0, 20)) {
@@ -149,6 +141,7 @@ export async function runReminderJobs() {
         await deletePdf(notice.key!);
         await deletePdf(`${notice.key}.analysis.pdf`);
       }
+      if (notice.uploadedToBlob) await deleteBlobPdf(notice.key!);
       await notices.delete(notice.id);
       results.purged += 1;
     } catch {

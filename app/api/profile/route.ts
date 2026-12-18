@@ -1,3 +1,5 @@
+import { getAuth, getRaastaSession } from '@/lib/auth';
+import { emailDeliveryConfig } from '@/lib/api/email';
 import { requireUser } from '@/lib/api/identity';
 import { routeErrorResponse } from '@/lib/api/routeError';
 import { journeyStore } from '@/lib/domain/journeyStore';
@@ -34,6 +36,16 @@ export async function PATCH(request: Request) {
       return Response.json({ error: 'Notification preferences must be boolean values.' }, { status: 400 });
     }
 
+    const remindByEmail = notificationPreferences?.deadlineReminders === true && emailDeliveryConfig();
+    const session = remindByEmail ? await getRaastaSession(request.headers) : null;
+    const verificationPending = Boolean(session && !session.user.emailVerified);
+    if (session && verificationPending) {
+      await (await getAuth()).api.sendVerificationEmail({
+        headers: request.headers,
+        body: { email: session.user.email, callbackURL: '/dashboard' },
+      });
+    }
+
     const user = await transaction(async () => {
       const current = await journeyStore.getUser(userId);
       const updates: Partial<User> = {};
@@ -59,7 +71,7 @@ export async function PATCH(request: Request) {
       }
       return updated;
     });
-    return Response.json({ user });
+    return Response.json({ user, verificationPending });
   } catch (error) {
     return routeErrorResponse(error, 'Failed to update profile.');
   }

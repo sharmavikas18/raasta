@@ -11,6 +11,7 @@ interface Notice {
   fileName: string;
   key: string | null;
   uploadedToS3: boolean;
+  uploadedToBlob?: boolean;
   size: number | null;
   uploadExpiresAt: number;
   createdAt: number;
@@ -25,12 +26,12 @@ interface Notice {
 export const notices = new Collection<Notice>('notices');
 export const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
-export async function reserveNotice(userId: string, fileName: string, size: number | null, uploadedToS3 = false): Promise<Notice> {
+export async function reserveNotice(userId: string, fileName: string, size: number | null, storage?: 's3' | 'blob'): Promise<Notice> {
   const id = randomUUID();
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const now = Date.now();
   const notice = {
-    id, userId, fileName, size, uploadedToS3,
+    id, userId, fileName, size, uploadedToS3: storage === 's3', uploadedToBlob: storage === 'blob',
     key: size === null ? null : `private/${userId}/${id}-${safeName}`,
     uploadExpiresAt: now + 300_000,
     createdAt: now,
@@ -209,9 +210,9 @@ export async function removeNotice(id: string, userId: string): Promise<void> {
   await transaction(async () => {
     const notice = await getNotice(id, userId);
     if (notice.journeyId) await journeyStore.deleteJourney(notice.journeyId, userId);
-    // Remove extracted data now. The worker removes S3 objects after the signed
+    // Remove extracted data now. The worker removes private objects after the signed
     // upload window closes, so a valid upload URL cannot bring them back.
-    if (notice.uploadedToS3) {
+    if (notice.uploadedToS3 || notice.uploadedToBlob) {
       await notices.set(id, {
         ...notice, extraction: undefined, extractedDeadline: undefined, journeyId: undefined,
         analysisLease: undefined, leaseUntil: undefined, removedAt: Date.now(),
