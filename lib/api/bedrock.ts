@@ -1,15 +1,14 @@
+import { readPrivatePdf } from '@/lib/storage/pdfs';
 // RAASTA Bedrock Adapter Service — PRD §15, §23, §30, AT-09, AT-10
 // Model-agnostic, supports MOCK_AI=true for zero-spend deterministic demos, with single-retry validation.
 
 import { INTENT_SYSTEM_PROMPT, buildIntentUserPrompt } from '@/prompts/intent';
 import { DOCUMENT_SYSTEM_PROMPT, buildDocumentUserPrompt } from '@/prompts/document';
-import { FORESIGHT_SYSTEM_PROMPT, buildForesightUserPrompt } from '@/prompts/foresight';
 import {
   extractAndParseJson,
   validateDocumentExtraction,
   validateIntentExtraction,
 } from '@/lib/api/validation';
-import { JourneyNode, Dependency, Evidence } from '@/types/domain';
 
 export const BEDROCK_MODEL_ID =
   process.env.BEDROCK_MODEL_ID || 'anthropic.claude-3-haiku-20240307-v1:0';
@@ -58,7 +57,7 @@ export async function invokeBedrockModel(options: BedrockInvokeOptions): Promise
       body: JSON.stringify(payload),
     });
 
-    const response = await client.send(command);
+    const response = await client.send(command, { abortSignal: AbortSignal.timeout(60_000) });
     const decoded = new TextDecoder().decode(response.body);
     const parsed = JSON.parse(decoded);
 
@@ -68,9 +67,9 @@ export async function invokeBedrockModel(options: BedrockInvokeOptions): Promise
     }
 
     return JSON.stringify(parsed);
-  } catch (err: any) {
-    console.error('[Bedrock] Invocation error:', err?.message || err);
-    throw new Error(`BEDROCK_UNAVAILABLE: ${err?.message || 'Bedrock call failed'}`);
+  } catch (err: unknown) {
+    console.error(JSON.stringify({ event: 'bedrock_invoke_failed' }));
+    throw new Error('Bedrock call failed', { cause: err });
   }
 }
 
@@ -145,21 +144,18 @@ export async function extractDocumentRequirements(documentText: string, fileName
 }
 
 /**
- * Analyses a private S3 PDF directly with Bedrock Converse. The PDF never passes
- * through the browser after upload and no document contents are logged.
+ * Send the private snapshot as bytes so any configured Converse document model
+ * can process it, including models that do not read S3 URIs.
  */
 export async function extractPdfFromS3(s3Key: string, fileName: string) {
   if (IS_MOCK_AI) {
     return extractDocumentRequirements('[PDF uploaded to private S3]', fileName);
   }
 
-  const bucket = process.env.RAASTA_DOCUMENTS_BUCKET;
-  if (!bucket) throw new Error('S3_UPLOAD_NOT_CONFIGURED');
-
   try {
     const { BedrockRuntimeClient, ConverseCommand } = await import('@aws-sdk/client-bedrock-runtime');
     const client = new BedrockRuntimeClient({ region: process.env.AWS_REGION || 'ap-south-1' });
-    const safeDocumentName = fileName.replace(/[^a-zA-Z0-9 ()_\-[\]]/g, ' ').slice(0, 100) || 'notice';
+    const pdf = await readPrivatePdf(s3Key);
     const response = await client.send(new ConverseCommand({
       modelId: process.env.BEDROCK_DOCUMENT_MODEL_ID || BEDROCK_MODEL_ID,
       system: [{ text: DOCUMENT_SYSTEM_PROMPT }],
@@ -169,23 +165,23 @@ export async function extractPdfFromS3(s3Key: string, fileName: string) {
         content: [
           {
             document: {
-              name: safeDocumentName,
+              name: 'Scholarship notice',
               format: 'pdf',
-              source: { s3Location: { uri: `s3://${bucket}/${s3Key}` } },
+              source: { bytes: pdf },
             },
           },
-          { text: buildDocumentUserPrompt('Read the attached PDF as the source of truth.', fileName) },
+          { text: buildDocumentUserPrompt('Read the attached PDF as the source of truth.') },
         ],
       }],
-    }));
+    }), { abortSignal: AbortSignal.timeout(90_000) });
     const raw = response.output?.message?.content?.find((item: { text?: string }) => item.text)?.text;
     const parsed = raw ? extractAndParseJson(raw) : { success: false };
-    const validation = parsed.success ? validateDocumentExtraction(parsed.parsed) : null;
+    const validation = parsed.success ? validateDocumentExtraction('parsed' in parsed ? parsed.parsed : null) : null;
     if (!validation?.isValid) throw new Error('AI_VALIDATION_FAILED: PDF extraction response was invalid');
     return validation.data;
-  } catch (err: any) {
-    console.error('[Bedrock PDF] analysis failed:', err?.message || err);
-    throw new Error(`PDF_ANALYSIS_UNAVAILABLE: ${err?.message || 'Bedrock document analysis failed'}`);
+  } catch (err: unknown) {
+    console.error(JSON.stringify({ event: 'bedrock_pdf_analysis_failed' }));
+    throw new Error('Bedrock PDF analysis failed', { cause: err });
   }
 }
 
@@ -199,7 +195,8 @@ function getMockModelResponse(options: BedrockInvokeOptions): string {
     // Document Extraction Mock
     return JSON.stringify({
       title: 'National Merit STEM Research Fellowship Circular 2026',
-      deadline: '2026-10-15T23:59:59Z',
+      deadline: '2026-10-15T23:59:00+05:30',
+      deadlineSource: { excerpt: 'Applications must be submitted on the National Scholarship Portal by October 15, 2026 at 23:59 IST.', page: null },
       eligibility: [
         'Enrolled full-time in accredited STEM undergraduate or postgraduate program',
         'Minimum 8.5 CGPA or top decile institutional rank',

@@ -42,33 +42,26 @@ export function selectNextAction(
   dependencies: Dependency[],
   now: Date = new Date()
 ): NextAction | null {
+  const blockingDependencies = dependencies.filter((dependency) => dependency.isBlocking);
   // Only consider actionable nodes
   const actionable = nodes.filter((node) => {
     if (!STATUS_ELIGIBILITY.has(node.status) || node.status === 'BLOCKED') return false;
     return getUnmetBlockingDependencies(node.id, nodes, dependencies).length === 0;
   });
 
-  if (actionable.length === 0) {
-    // Check if there are blocked nodes — the action is to unblock
-    const blocked = nodes.filter((n) => n.status === 'BLOCKED');
-    if (blocked.length > 0) {
-      // Find the prerequisite that unblocks the most things
-      return findUnblockingAction(blocked, nodes, dependencies);
-    }
-    return null;
-  }
+  if (actionable.length === 0) return null;
 
   // Score each actionable node
   const scored = actionable.map((node) => ({
     node,
-    score: computeActionScore(node, dependencies, now),
+    score: computeActionScore(node, blockingDependencies, now),
   }));
 
   // Sort by score descending
   scored.sort((a, b) => b.score - a.score || a.node.id.localeCompare(b.node.id));
 
   const best = scored[0];
-  const blocksCount = countDownstreamNodes(best.node.id, dependencies);
+  const blocksCount = countDownstreamNodes(best.node.id, blockingDependencies);
 
   return {
     nodeId: best.node.id,
@@ -110,50 +103,6 @@ function computeActionScore(
   return score;
 }
 
-function findUnblockingAction(
-  blockedNodes: JourneyNode[],
-  allNodes: JourneyNode[],
-  dependencies: Dependency[]
-): NextAction | null {
-  // Find prerequisites of blocked nodes that are themselves actionable
-  const prerequisiteMap = new Map<string, number>();
-
-  for (const blocked of blockedNodes) {
-    const deps = dependencies.filter(
-      (d) => d.toNodeId === blocked.id && d.isBlocking
-    );
-    for (const dep of deps) {
-      const fromNode = allNodes.find((n) => n.id === dep.fromNodeId);
-      if (fromNode && fromNode.status !== 'COMPLETED' && fromNode.status !== 'NOT_APPLICABLE') {
-        prerequisiteMap.set(fromNode.id, (prerequisiteMap.get(fromNode.id) || 0) + 1);
-      }
-    }
-  }
-
-  if (prerequisiteMap.size === 0) return null;
-
-  // Find the prerequisite that unblocks the most tasks
-  let bestId = '';
-  let bestCount = 0;
-  for (const [id, count] of prerequisiteMap) {
-    if (count > bestCount) {
-      bestId = id;
-      bestCount = count;
-    }
-  }
-
-  const bestNode = allNodes.find((n) => n.id === bestId);
-  if (!bestNode) return null;
-
-  return {
-    nodeId: bestNode.id,
-    title: bestNode.nextAction || bestNode.title,
-    reason: `This blocks ${bestCount} downstream step${bestCount > 1 ? 's' : ''}`,
-    urgency: bestNode.priority,
-    blocksCount: bestCount,
-  };
-}
-
 function generateReason(node: JourneyNode, blocksCount: number, now: Date): string {
   if (blocksCount > 0) {
     return `This blocks ${blocksCount} downstream step${blocksCount > 1 ? 's' : ''}`;
@@ -163,6 +112,7 @@ function generateReason(node: JourneyNode, blocksCount: number, now: Date): stri
     const daysUntil = Math.ceil(
       (new Date(node.dueAt).getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
     );
+    if (new Date(node.dueAt).getTime() < now.getTime()) return 'Past due';
     if (daysUntil <= 1) return 'Due today or tomorrow';
     if (daysUntil <= 3) return `Due in ${daysUntil} days`;
     if (daysUntil <= 7) return `Due this week`;
@@ -172,5 +122,5 @@ function generateReason(node: JourneyNode, blocksCount: number, now: Date): stri
     return 'Needs verification before proceeding';
   }
 
-  return 'Required for journey completion';
+  return node.isRequired ? 'Required for journey completion' : 'Optional preparation';
 }

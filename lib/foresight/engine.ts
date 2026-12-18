@@ -295,7 +295,7 @@ function detectConflicts(nodes: JourneyNode[]): ForesightInsight[] {
       const a = timedNodes[i];
       const b = timedNodes[j];
 
-      if (a.dueAt && b.dueAt && a.dueAt === b.dueAt) {
+      if (a.dueAt && b.dueAt && a.dueAt === b.dueAt && a.type === 'BOOKING' && b.type === 'BOOKING') {
         insights.push({
           id: nextInsightId(),
           type: 'CONFLICT',

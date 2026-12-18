@@ -1,5 +1,6 @@
 // RAASTA API — POST /api/journeys/:id/changes — PRD §7 Flow 4, §25, AT-07
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api/identity';
 import { journeyStore } from '@/lib/domain/journeyStore';
 import { routeErrorResponse } from '@/lib/api/routeError';
 import { isChangeType } from '@/lib/domain/graph';
@@ -10,7 +11,7 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
-    const userId = request.headers.get('x-user-id') || 'usr_demo_antigravity_01';
+    const userId = await requireUser(request);
     const body = await request.json();
     const { nodeId, changeType, oldValue, newValue } = body;
 
@@ -24,7 +25,7 @@ export async function POST(
       return NextResponse.json({ error: 'oldValue must be a string.' }, { status: 400 });
     }
 
-    const updatedDetail = journeyStore.simulateChange(
+    const updatedDetail = await journeyStore.simulateChange(
       id,
       nodeId,
       userId,

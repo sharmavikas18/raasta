@@ -10,6 +10,9 @@ export function routeErrorResponse(error: unknown, fallback: string): NextRespon
     );
   }
 
-  const message = error instanceof Error ? error.message : fallback;
-  return NextResponse.json({ error: message || fallback }, { status: 500 });
+  if (error instanceof SyntaxError) {
+    return NextResponse.json({ error: 'Invalid JSON request.' }, { status: 400 });
+  }
+  console.error(JSON.stringify({ event: 'request_failed', route: fallback }));
+  return NextResponse.json({ error: fallback }, { status: 500 });
 }

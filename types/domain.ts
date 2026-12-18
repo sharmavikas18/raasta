@@ -24,6 +24,7 @@ export type JourneyCategory =
   | 'SCHOLARSHIP'
   | 'TRAVEL'
   | 'EVENT'
+  | 'CONFERENCE'
   | 'APPLICATION'
   | 'EDUCATION'
   | 'OTHER';
@@ -59,6 +60,7 @@ export interface User {
   id: string;
   name: string;
   preferredLanguage: string;
+  verifiedEmail?: string | null;
   accessibilityPreferences: UserProfileConstraint[];
   notificationPreferences: NotificationPreferences;
   createdAt: string;
@@ -87,6 +89,7 @@ export interface Journey {
   status: JourneyStatus;
   readinessPercent: number | null; // null when data insufficient
   deadline: string | null; // ISO-8601
+  deadlineConfirmed?: boolean;
   priority: Priority;
   createdAt: string;
   updatedAt: string;

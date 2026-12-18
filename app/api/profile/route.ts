@@ -1,65 +1,62 @@
-// RAASTA API — GET & PATCH /api/profile — PRD §25, AT-06
-import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api/identity';
+import { routeErrorResponse } from '@/lib/api/routeError';
 import { journeyStore } from '@/lib/domain/journeyStore';
-import { ConstraintType } from '@/types/domain';
+import { transaction } from '@/lib/storage/database';
+import type { ConstraintType, User } from '@/types/domain';
 
-export async function GET(request: NextRequest) {
+const constraints = new Set<ConstraintType>(['STEP_FREE', 'VISUAL_ASSISTANCE', 'HEARING_COMMUNICATION', 'REDUCED_WALKING']);
+const preferenceKeys = ['deadlineReminders', 'journeyChanges', 'newInsights'] as const;
+
+export async function GET(request: Request) {
   try {
-    const userId = request.headers.get('x-user-id') || 'usr_demo_antigravity_01';
-    const user = journeyStore.getUser(userId);
-    return NextResponse.json({ user });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Failed to fetch profile' }, { status: 500 });
+    return Response.json({ user: await journeyStore.getUser(await requireUser(request)) });
+  } catch (error) {
+    return routeErrorResponse(error, 'Failed to fetch profile.');
   }
 }
 
-export async function PATCH(request: NextRequest) {
+export async function PATCH(request: Request) {
   try {
-    const userId = request.headers.get('x-user-id') || 'usr_demo_antigravity_01';
-    const body = await request.json();
-    const { constraintType, enabled, notificationPreferences, preferredLanguage } = body;
-
-    const currentUser = journeyStore.getUser(userId);
-    let updatedAccessibility = [...currentUser.accessibilityPreferences];
-
-    if (constraintType) {
-      const idx = updatedAccessibility.findIndex((p) => p.constraintType === constraintType);
-      if (idx !== -1) {
-        updatedAccessibility[idx] = {
-          ...updatedAccessibility[idx],
-          enabled: Boolean(enabled),
-          updatedAt: new Date().toISOString(),
-        };
-      } else {
-        updatedAccessibility.push({
-          constraintType: constraintType as ConstraintType,
-          enabled: Boolean(enabled),
-          source: 'VERIFIED_USER',
-          updatedAt: new Date().toISOString(),
-        });
-      }
+    const userId = await requireUser(request);
+    const { constraintType, enabled, notificationPreferences, preferredLanguage } = await request.json() ?? {};
+    if (constraintType !== undefined && (!constraints.has(constraintType) || typeof enabled !== 'boolean')) {
+      return Response.json({ error: 'Provide a supported accessibility preference and boolean state.' }, { status: 400 });
+    }
+    if (preferredLanguage !== undefined && (typeof preferredLanguage !== 'string' || !/^[a-zA-Z-]{2,35}$/.test(preferredLanguage))) {
+      return Response.json({ error: 'Provide a valid language tag.' }, { status: 400 });
+    }
+    if (notificationPreferences !== undefined && (!notificationPreferences || typeof notificationPreferences !== 'object' ||
+      Array.isArray(notificationPreferences) || preferenceKeys.some((key) =>
+        key in notificationPreferences && typeof notificationPreferences[key] !== 'boolean'))) {
+      return Response.json({ error: 'Notification preferences must be boolean values.' }, { status: 400 });
     }
 
-    const updatedUser = journeyStore.updateUser(userId, {
-      accessibilityPreferences: updatedAccessibility,
-      notificationPreferences: notificationPreferences || currentUser.notificationPreferences,
-      preferredLanguage: preferredLanguage || currentUser.preferredLanguage,
-    });
-
-    // Auto-adapt all active journeys belonging to this user (AT-06)
-    const userJourneys = journeyStore.getJourneys(userId);
-    for (const j of userJourneys) {
-      if (j.status === 'ACTIVE') {
-        try {
-          journeyStore.adaptAccessibility(j.id, userId);
-        } catch {
-          // ignore individual journey adaptation error if any
+    const user = await transaction(async () => {
+      const current = await journeyStore.getUser(userId);
+      const updates: Partial<User> = {};
+      if (preferredLanguage !== undefined) updates.preferredLanguage = preferredLanguage;
+      if (constraintType !== undefined) {
+        updates.accessibilityPreferences = [
+          ...current.accessibilityPreferences.filter((preference) => preference.constraintType !== constraintType),
+          { constraintType, enabled, source: 'VERIFIED_USER', updatedAt: new Date().toISOString() },
+        ];
+      }
+      if (notificationPreferences !== undefined) {
+        updates.notificationPreferences = { ...current.notificationPreferences };
+        for (const key of preferenceKeys) {
+          if (key in notificationPreferences) updates.notificationPreferences[key] = notificationPreferences[key];
         }
       }
-    }
-
-    return NextResponse.json({ user: updatedUser });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Failed to update profile' }, { status: 500 });
+      const updated = await journeyStore.updateUser(userId, updates);
+      if (constraintType !== undefined) {
+        for (const journey of await journeyStore.getJourneys(userId)) {
+          if (journey.status === 'ACTIVE') await journeyStore.adaptAccessibility(journey.id, userId);
+        }
+      }
+      return updated;
+    });
+    return Response.json({ user });
+  } catch (error) {
+    return routeErrorResponse(error, 'Failed to update profile.');
   }
 }

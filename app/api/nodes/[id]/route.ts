@@ -1,5 +1,6 @@
 // RAASTA API — PATCH /api/nodes/:id — PRD §25
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api/identity';
 import { journeyStore } from '@/lib/domain/journeyStore';
 import { routeErrorResponse } from '@/lib/api/routeError';
 import { isNodeStatus } from '@/lib/domain/graph';
@@ -10,7 +11,7 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params;
-    const userId = request.headers.get('x-user-id') || 'usr_demo_antigravity_01';
+    const userId = await requireUser(request);
     const body = await request.json();
     const { journeyId, status, nextAction, blockedReason } = body;
 
@@ -27,7 +28,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'blockedReason must be a string or null.' }, { status: 400 });
     }
 
-    const updatedDetail = journeyStore.updateNode(journeyId, id, userId, {
+    const updatedDetail = await journeyStore.updateNode(journeyId, id, userId, {
       status,
       nextAction,
       blockedReason,

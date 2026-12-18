@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types tests/runTests.mjs"
+    "test": "node --experimental-strip-types tests/runTests.mjs",
+    "test:production-flows": "node tests/productionFlows.mjs",
+    "jobs": "node --env-file-if-exists=.env.local scripts/runJobs.mjs",
+    "test:live": "node scripts/liveSmoke.mjs"
   },
   "imports": {
     "@/*": "./*"
@@ -16,18 +19,22 @@
     "@aws-sdk/client-bedrock-runtime": "^3.1136.0",
     "@aws-sdk/client-s3": "^3.1136.0",
     "@aws-sdk/s3-request-presigner": "^3.1136.0",
-    "next": "16.3.5",
+    "@libsql/client": "^0.18.0",
+    "next": "16.5.3",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.5",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

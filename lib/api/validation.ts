@@ -16,6 +16,7 @@ export interface ValidationResult<T> {
 export interface DocumentExtractionResult {
   title: string;
   deadline: string | null;
+  deadlineSource?: { excerpt: string; page: number | null };
   eligibility: string[];
   required_documents: string[];
   steps: DocumentStep[];
@@ -110,12 +111,21 @@ export function validateDocumentExtraction(input: unknown): ValidationResult<Doc
   const title = stringValue(input.title);
   if (!title) errors.push('Document title is missing or empty');
 
-  const deadline = normalizeDate(input.deadline, 'deadline', errors);
+  const uncertainties = stringList(input.uncertainties);
+  const parsedDeadline = normalizeExplicitDeadline(input.deadline);
+  const deadline = parsedDeadline === undefined ? null : parsedDeadline;
+  if (parsedDeadline === undefined) {
+    uncertainties.push('Confirm the exact application deadline and time zone with the issuing authority.');
+  }
+  const rawSource = isRecord(input.deadlineSource) ? input.deadlineSource : null;
+  const excerpt = rawSource && stringValue(rawSource.excerpt);
+  const deadlineSource = rawSource && excerpt
+    ? { excerpt: excerpt.slice(0, 2000), page: isPositiveInteger(rawSource.page) ? rawSource.page : null }
+    : undefined;
   const eligibility = stringList(input.eligibility);
   const requiredDocuments = stringList(input.required_documents);
   const steps = normalizeDocumentSteps(input.steps, errors);
   const officialSources = normalizeOfficialSources(input.official_sources, errors);
-  const uncertainties = stringList(input.uncertainties);
   const notes = stringList(input.notes);
 
   if (steps.length === 0) errors.push('At least one actionable document step is required');
@@ -127,6 +137,7 @@ export function validateDocumentExtraction(input: unknown): ValidationResult<Doc
     data: {
       title,
       deadline,
+      deadlineSource,
       eligibility,
       required_documents: requiredDocuments,
       steps,
@@ -374,6 +385,15 @@ function hasCycle<T>(ids: T[], getNeighbours: (id: T) => T[]): boolean {
     return false;
   };
   return ids.some(visit);
+}
+
+export function normalizeExplicitDeadline(value: unknown): string | null | undefined {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string') return undefined;
+  const match = value.match(/^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/);
+  if (!match || !Number.isFinite(Date.parse(value))) return undefined;
+  const day = new Date(`${match[1]}T00:00:00Z`);
+  return day.toISOString().startsWith(match[1]) ? new Date(value).toISOString() : undefined;
 }
 
 function normalizeDate(value: unknown, label: string, errors: string[]): string | null {

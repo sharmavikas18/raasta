@@ -7,7 +7,6 @@ import {
   Dependency,
   Evidence,
   User,
-  ChangeEvent,
 } from '@/types/domain';
 
 export const DEMO_USER: User = {
@@ -262,7 +261,7 @@ export const CONFERENCE_JOURNEY: Journey = {
   userId: DEMO_USER.id,
   title: 'India AI & Cloud Summit 2026 — Delhi',
   originalIntent: 'Attend the 3-day India AI & Cloud Summit conference in Delhi next month, complete travel, accommodation, badge registration, and venue arrival.',
-  category: 'CONFERENCE' as any,
+  category: 'CONFERENCE',
   status: 'ACTIVE',
   readinessPercent: null,
   deadline: '2026-10-24T09:00:00Z',

@@ -1,42 +1,35 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { routeErrorResponse } from '@/lib/api/routeError';
+import { requireUser } from '@/lib/api/identity';
+import { MAX_PDF_BYTES, notices, reserveNotice } from '@/lib/domain/documents';
+import { signPdfUpload } from '@/lib/storage/pdfs';
 
-const MAX_PDF_BYTES = 10 * 1024 * 1024;
+export async function POST(request: Request) {
+  try {
+    const userId = await requireUser(request);
+    const { fileName, contentType, size } = await request.json() ?? {};
+    if (typeof fileName !== 'string' || fileName.length > 180 || !/\.pdf$/i.test(fileName) ||
+      (contentType && contentType !== 'application/pdf')) {
+      return Response.json({ error: 'Only PDF notices can be uploaded.' }, { status: 400 });
+    }
+    if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_PDF_BYTES) {
+      return Response.json({ error: 'PDF must be smaller than 10 MB.' }, { status: 400 });
+    }
 
-export async function POST(request: NextRequest) {
-  const bucket = process.env.RAASTA_DOCUMENTS_BUCKET;
-  const { fileName, contentType, size } = await request.json();
-  const isPdf = String(fileName).toLowerCase().endsWith('.pdf') && (!contentType || contentType === 'application/pdf');
-  if (!isPdf) {
-    return NextResponse.json({ error: 'Only PDF notices can be uploaded.' }, { status: 400 });
+    const live = process.env.MOCK_AI === 'false';
+    if (live && !process.env.RAASTA_DOCUMENTS_BUCKET) {
+      // The existing browser treats a 503 as an instruction to use its sample.
+      return Response.json({ error: 'Private PDF storage is unavailable.' }, { status: 422 });
+    }
+    const notice = await reserveNotice(userId, fileName, size, live);
+    if (!live) return Response.json({ uploadUrl: null, key: notice.key, mode: 'mock', expiresInSeconds: 0 });
+    try {
+      const uploadUrl = await signPdfUpload(notice.key!, size);
+      return Response.json({ uploadUrl, key: notice.key, expiresInSeconds: 300 });
+    } catch (error) {
+      await notices.delete(notice.id);
+      throw error;
+    }
+  } catch (error) {
+    return routeErrorResponse(error, 'Could not prepare private upload.');
   }
-  if (!Number.isFinite(size) || size <= 0 || size > MAX_PDF_BYTES) {
-    return NextResponse.json({ error: 'PDF must be smaller than 10 MB.' }, { status: 400 });
-  }
-
-  const userId = request.headers.get('x-user-id') || 'usr_demo_antigravity_01';
-  const safeName = String(fileName).replace(/[^a-zA-Z0-9._-]/g, '_');
-  const key = `private/${userId}/${crypto.randomUUID()}-${safeName}`;
-
-  // Keep the complete demo flow usable without AWS credentials. The analysis
-  // adapter returns deterministic scholarship extraction for this key in mock mode.
-  if (!bucket && process.env.MOCK_AI !== 'false') {
-    return NextResponse.json({ uploadUrl: null, key, mode: 'mock', expiresInSeconds: 0 });
-  }
-  if (!bucket) return NextResponse.json({ error: 'S3 upload is not configured.' }, { status: 503 });
-  const client = new S3Client({ region: process.env.AWS_REGION || 'ap-south-1' });
-  const uploadUrl = await getSignedUrl(
-    client,
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      ContentType: 'application/pdf',
-      ServerSideEncryption: 'AES256',
-      Metadata: { userId },
-    }),
-    { expiresIn: 300 }
-  );
-
-  return NextResponse.json({ uploadUrl, key, expiresInSeconds: 300 });
 }

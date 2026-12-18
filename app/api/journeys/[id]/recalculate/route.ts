@@ -1,5 +1,6 @@
 // RAASTA API — POST /api/journeys/:id/recalculate — PRD §25
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/api/identity';
 import { journeyStore } from '@/lib/domain/journeyStore';
 import { routeErrorResponse } from '@/lib/api/routeError';
 
@@ -9,9 +10,9 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
-    const userId = request.headers.get('x-user-id') || 'usr_demo_antigravity_01';
+    const userId = await requireUser(request);
 
-    const detail = journeyStore.getJourneyDetail(id, userId);
+    const detail = await journeyStore.getJourneyDetail(id, userId);
     if (!detail) {
       return NextResponse.json({ error: 'Journey not found' }, { status: 404 });
     }
