@@ -53,3 +53,55 @@ Extract all actionable journey data conforming strictly to this JSON schema:
   ]
 }`;
 }
+
+const stringList = { type: 'array', items: { type: 'string' } };
+const documentProperties = {
+  title: { type: 'string', description: 'Copy the official title exactly.' },
+  deadline: { type: ['string', 'null'], description: 'ISO 8601 with explicit timezone, or null if ambiguous.' },
+  deadlineSource: {
+    anyOf: [
+      {
+        type: 'object',
+        properties: { excerpt: { type: 'string' }, page: { type: ['integer', 'null'] } },
+        required: ['excerpt', 'page'],
+        additionalProperties: false,
+      },
+      { type: 'null' },
+    ],
+  },
+  eligibility: stringList,
+  required_documents: stringList,
+  steps: {
+    type: 'array',
+    minItems: 1,
+    items: {
+      type: 'object',
+      properties: {
+        stepNumber: { type: 'integer', minimum: 1 },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        prerequisiteStepNumbers: { type: 'array', items: { type: 'integer', minimum: 1 } },
+      },
+      required: ['stepNumber', 'title', 'description', 'prerequisiteStepNumbers'],
+      additionalProperties: false,
+    },
+  },
+  official_sources: {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: { name: { type: 'string' }, contactOrUrl: { type: 'string' } },
+      required: ['name', 'contactOrUrl'],
+      additionalProperties: false,
+    },
+  },
+  uncertainties: stringList,
+  notes: stringList,
+};
+
+export const DOCUMENT_OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: documentProperties,
+  required: Object.keys(documentProperties),
+  additionalProperties: false,
+};

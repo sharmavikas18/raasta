@@ -5,7 +5,7 @@ import { readPrivatePdf } from '@/lib/storage/pdfs';
 // Model-agnostic, supports MOCK_AI=true for zero-spend deterministic demos, with single-retry validation.
 
 import { INTENT_SYSTEM_PROMPT, buildIntentUserPrompt } from '@/prompts/intent';
-import { DOCUMENT_SYSTEM_PROMPT, buildDocumentUserPrompt } from '@/prompts/document';
+import { DOCUMENT_OUTPUT_SCHEMA, DOCUMENT_SYSTEM_PROMPT, buildDocumentUserPrompt } from '@/prompts/document';
 import {
   extractAndParseJson,
   validateDocumentExtraction,
@@ -22,6 +22,7 @@ export interface BedrockInvokeOptions {
   userPrompt: string;
   maxTokens?: number;
   temperature?: number;
+  outputSchema?: object;
 }
 
 /**
@@ -34,7 +35,7 @@ export async function invokeBedrockModel(options: BedrockInvokeOptions): Promise
   }
 
   if (cloudflareSelected) {
-    return generateCloudflareText(options.systemPrompt, options.userPrompt, options.maxTokens ?? 2048);
+    return generateCloudflareText(options.systemPrompt, options.userPrompt, options.maxTokens ?? 2048, options.outputSchema);
   }
   if (gatewaySelected) return generateRaastaText(options.systemPrompt, options.userPrompt, options.maxTokens ?? 2048);
 
@@ -126,6 +127,7 @@ export async function extractDocumentRequirements(documentText: string, fileName
   // Attempt 1
   let raw = await invokeBedrockModel({
     systemPrompt: DOCUMENT_SYSTEM_PROMPT,
+    outputSchema: DOCUMENT_OUTPUT_SCHEMA,
     userPrompt,
   });
 
@@ -137,6 +139,7 @@ export async function extractDocumentRequirements(documentText: string, fileName
     const correctivePrompt = `${userPrompt}\n\nATTENTION: Your previous extraction was invalid or malformed. Return ONLY valid minified JSON conforming strictly to the PRD document schema without markdown fence.`;
     raw = await invokeBedrockModel({
       systemPrompt: DOCUMENT_SYSTEM_PROMPT,
+      outputSchema: DOCUMENT_OUTPUT_SCHEMA,
       userPrompt: correctivePrompt,
     });
     parsedRes = extractAndParseJson(raw);
@@ -144,7 +147,7 @@ export async function extractDocumentRequirements(documentText: string, fileName
   }
 
   if (!valRes || !valRes.isValid) {
-    if (cloudflareSelected) console.warn(JSON.stringify({ event: 'workers_ai_document_validation_failed' }));
+    if (cloudflareSelected) console.warn(JSON.stringify({ event: 'workers_ai_document_validation_failed', jsonParsed: parsedRes.success, errors: valRes?.errors }));
     throw new Error('AI_VALIDATION_FAILED: Document extraction response failed schema verification');
   }
 

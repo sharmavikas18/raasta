@@ -2,7 +2,7 @@ import { DomainError } from '@/lib/domain/errors';
 
 export const cloudflareSelected = process.env.RAASTA_AI_PROVIDER === 'cloudflare';
 
-export async function generateCloudflareText(system: string, prompt: string, maxTokens: number): Promise<string> {
+export async function generateCloudflareText(system: string, prompt: string, maxTokens: number, schema?: object): Promise<string> {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const token = process.env.CLOUDFLARE_WORKERS_AI_TOKEN;
   if (!accountId || !token) {
@@ -17,7 +17,7 @@ export async function generateCloudflareText(system: string, prompt: string, max
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
-        response_format: { type: 'json_object' },
+        response_format: schema ? { type: 'json_schema', json_schema: schema } : { type: 'json_object' },
         max_tokens: maxTokens,
         temperature: 0.1,
       }),
