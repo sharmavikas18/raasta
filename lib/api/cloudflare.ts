@@ -9,13 +9,13 @@ export async function generateCloudflareText(system: string, prompt: string, max
     throw new DomainError('SERVICE_UNAVAILABLE', 'Raasta AI is unavailable.');
   }
 
+  const startedAt = Date.now();
   const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/chat/completions`,
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast`,
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
         response_format: { type: 'json_object' },
         max_tokens: maxTokens,
@@ -23,7 +23,10 @@ export async function generateCloudflareText(system: string, prompt: string, max
       }),
       signal: AbortSignal.timeout(45_000),
     },
-  );
+  ).catch(() => {
+    console.warn(JSON.stringify({ event: 'workers_ai_fetch_failed', elapsedMs: Date.now() - startedAt }));
+    throw new DomainError('SERVICE_UNAVAILABLE', 'Raasta AI is temporarily unavailable.');
+  });
   if (!response.ok) {
     await response.body?.cancel();
     console.warn(JSON.stringify({ event: 'workers_ai_request_failed', status: response.status }));
@@ -31,7 +34,9 @@ export async function generateCloudflareText(system: string, prompt: string, max
   }
 
   const result = await response.json();
-  const text = result.choices?.[0]?.message?.content;
-  if (typeof text !== 'string' || !text.trim()) throw new Error('Workers AI returned no text.');
-  return text;
+  const output = result.result?.response;
+  if (typeof output === 'string' && output.trim()) return output;
+  if (output && typeof output === 'object' && !Array.isArray(output)) return JSON.stringify(output);
+  console.warn(JSON.stringify({ event: 'workers_ai_invalid_response', elapsedMs: Date.now() - startedAt }));
+  throw new Error('Workers AI returned no text.');
 }

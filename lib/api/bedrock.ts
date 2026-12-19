@@ -144,6 +144,7 @@ export async function extractDocumentRequirements(documentText: string, fileName
   }
 
   if (!valRes || !valRes.isValid) {
+    if (cloudflareSelected) console.warn(JSON.stringify({ event: 'workers_ai_document_validation_failed' }));
     throw new Error('AI_VALIDATION_FAILED: Document extraction response failed schema verification');
   }
 
