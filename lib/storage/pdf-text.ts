@@ -1,9 +1,8 @@
-import { createRequire } from 'node:module';
-import { dirname, join, sep } from 'node:path';
+import { join, sep } from 'node:path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
-const requireFromPdfModule = createRequire(import.meta.url);
-const pdfAssets = dirname(requireFromPdfModule.resolve('pdfjs-dist/package.json'));
+// These assets are explicitly included in the document function's deployment trace.
+const pdfAssets = join(process.cwd(), 'node_modules', 'pdfjs-dist');
 const MAX_PAGES = 100;
 const MAX_TEXT_LENGTH = 75_000;
 
